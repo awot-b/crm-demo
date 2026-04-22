@@ -1,0 +1,60 @@
+.chart-grid {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 170px) 1fr 48px;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.label {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.label small {
+  color: #5f7067;
+}
+
+.track {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: #ecf4ef;
+  overflow: hidden;
+}
+
+.target-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #8ca093;
+  z-index: 2;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #266444, #2ea673);
+}
+
+.value {
+  margin: 0;
+  font-weight: 700;
+  color: #26513c;
+  text-align: right;
+}
+
+@media (max-width: 780px) {
+  .chart-row {
+    grid-template-columns: 1fr;
+  }
+
+  .value {
+    text-align: left;
+  }
+}

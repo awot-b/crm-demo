@@ -1,0 +1,12 @@
+<div class="overlay" *ngIf="open" (click)="close()">
+  <section class="modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+    <header class="modal-header">
+      <h2>{{ title }}</h2>
+      <button type="button" (click)="close()" aria-label="Close modal">Close</button>
+    </header>
+
+    <div class="modal-content">
+      <ng-content></ng-content>
+    </div>
+  </section>
+</div>

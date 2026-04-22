@@ -1,0 +1,89 @@
+<section class="dashboard">
+  <header class="hero">
+    <p class="eyebrow">Microfinance Intelligence</p>
+    <h1>Portfolio Optimization Dashboard</h1>
+    <p class="subtitle">
+      Engine: {{ storageEngine() }} · Borrowers: {{ clientCount() | number }}
+      <span *ngIf="!hydrated()">· Preparing large dataset...</span>
+    </p>
+  </header>
+
+  <section class="kpi-grid" *ngIf="hydrated(); else loadingKpi">
+    <article class="kpi-card">
+      <p>Outstanding Portfolio</p>
+      <h2>{{ summary().totalOutstanding | currency: 'ETB':'symbol':'1.0-0' }}</h2>
+      <small>Disbursed: {{ summary().totalDisbursed | currency: 'ETB':'symbol':'1.0-0' }}</small>
+    </article>
+
+    <article class="kpi-card">
+      <p>Repayment Quality</p>
+      <h2>{{ summary().repaymentRate | percent: '1.1-1' }}</h2>
+      <small>PAR30: {{ summary().par30 | percent: '1.1-1' }}</small>
+    </article>
+
+    <article class="kpi-card">
+      <p>Active Borrowers</p>
+      <h2>{{ summary().activeBorrowers | number }}</h2>
+      <small>Across {{ summary().branchExposure.length }} branches</small>
+    </article>
+  </section>
+
+  <ng-template #loadingKpi>
+    <section class="kpi-grid loading-grid">
+      <article class="kpi-card skeleton" *ngFor="let n of [1, 2, 3, 4]"></article>
+    </section>
+  </ng-template>
+
+  @defer (on viewport; prefetch on idle) {
+    <section class="panel-grid" *ngIf="hydrated()">
+      <article class="panel">
+        <h3>Branch Exposure</h3>
+        <div class="exposure-list">
+          <div class="exposure-item" *ngFor="let branch of summary().branchExposure">
+            <div class="row">
+              <strong>{{ branch.branch }}</strong>
+              <span>{{ branch.outstanding | currency: 'ETB':'symbol':'1.0-0' }}</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" [style.width.%]="exposureWidth(branch.outstanding)"></div>
+            </div>
+            <small>{{ branch.atRiskClients }}/{{ branch.clients }} clients at risk</small>
+          </div>
+        </div>
+      </article>
+
+      
+
+      <article class="panel">
+        <h3>Repayment Report Chart</h3>
+        <p class="chart-caption">Target line is 90% repayment quality for each branch.</p>
+        <app-report-chart [points]="repaymentReport()"></app-report-chart>
+      </article>
+    </section>
+  } @placeholder {
+    <section class="panel-grid loading-grid">
+      <article class="panel skeleton" *ngFor="let n of [1, 2, 3]"></article>
+    </section>
+  }
+
+  @defer (on interaction) {
+    <article class="panel queue" *ngIf="hydrated()">
+      <h3>Risk Queue: Next Best Action</h3>
+      <div class="queue-row" *ngFor="let item of riskQueue()">
+        <div>
+          <strong>{{ item.fullName }}</strong>
+          <p>{{ item.branch }} · score {{ item.riskScore | number: '1.0-0' }}</p>
+        </div>
+        <div>
+          <p class="amount">{{ item.outstanding | currency: 'ETB':'symbol':'1.0-0' }}</p>
+          <small>{{ item.recommendation }}</small>
+        </div>
+      </div>
+    </article>
+  } @placeholder {
+    <article class="panel">
+      <h3>Risk Queue: Deferred</h3>
+      <p class="empty">Scroll and interact to load detailed action queue.</p>
+    </article>
+  }
+</section>

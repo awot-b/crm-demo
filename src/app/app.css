@@ -1,0 +1,132 @@
+:host {
+  display: block;
+}
+
+.shell {
+  min-height: 100dvh;
+  padding: 0.9rem;
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 250px 1fr;
+  gap: 0.95rem;
+}
+
+.sidebar {
+  border-radius: 18px;
+  padding: 1rem;
+  color: #eef7fc;
+  background:
+    radial-gradient(circle at 15% 15%, rgb(255 255 255 / 20%), transparent 32%),
+    linear-gradient(162deg, #08283b 0%, #0f4058 58%, #1b6077 100%);
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 1rem;
+}
+
+.sidebar-top h1 {
+  margin: 0.3rem 0;
+  font-size: 1.22rem;
+}
+
+.supporting {
+  margin: 0;
+  color: #c7dfec;
+  font-size: 0.85rem;
+}
+
+.app-header {
+  border-radius: 16px;
+  padding: 0.85rem 1rem;
+  background: rgb(255 255 255 / 82%);
+  border: 1px solid #dce8ee;
+}
+
+.brand {
+  margin: 0;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.7rem;
+}
+
+.header-label {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #446473;
+  font-size: 0.68rem;
+}
+
+.app-header h2 {
+  margin: 0.2rem 0 0;
+  font-size: clamp(1rem, 3vw, 1.25rem);
+  color: #173341;
+}
+
+nav {
+  display: grid;
+  gap: 0.42rem;
+}
+
+nav a {
+  text-decoration: none;
+  color: #d3e8f3;
+  border-radius: 10px;
+  border: 1px solid rgb(205 230 243 / 30%);
+  padding: 0.42rem 0.62rem;
+  font-size: 0.86rem;
+}
+
+nav a.active {
+  color: #0c3547;
+  background: #cff0ff;
+  border-color: #cff0ff;
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  border-top: 1px solid rgb(255 255 255 / 24%);
+  padding-top: 0.75rem;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.sidebar-foot small {
+  color: #c3dae6;
+}
+
+.workspace {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.85rem;
+}
+
+.app-main {
+  min-height: 0;
+}
+
+.app-footer {
+  text-align: center;
+  color: #567482;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+  }
+
+  nav {
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  }
+
+  .sidebar-foot {
+    margin-top: 0.25rem;
+  }
+}

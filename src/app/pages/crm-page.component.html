@@ -1,0 +1,149 @@
+<section class="crm">
+  <header class="crm-header">
+    <div>
+      <p class="eyebrow">CRM Workbench</p>
+      <h1>Borrower Relationship Manager</h1>
+      <p>
+        {{ clientCount() | number }} borrowers loaded from {{ storageEngine() }}
+        <span *ngIf="!hydrated()">· initializing large portfolio...</span>
+      </p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="solid" (click)="openCreateModal()">+ Add Borrower</button>
+      <!-- <button type="button" class="ghost" (click)="resetDemoData()">Reset 100k Demo</button> -->
+    </div>
+  </header>
+
+  <section class="crm-tools">
+    <input
+      type="search"
+      [ngModel]="query()"
+      (ngModelChange)="query.set($event)"
+      placeholder="Search by borrower, business, branch, village"
+    />
+    <div class="chips">
+      <button type="button" [class.active]="filter() === 'all'" (click)="setFilter('all')">All</button>
+      <button type="button" [class.active]="filter() === 'active'" (click)="setFilter('active')">
+        Active
+      </button>
+      <button type="button" [class.active]="filter() === 'at-risk'" (click)="setFilter('at-risk')">
+        At Risk
+      </button>
+      <button type="button" [class.active]="filter() === 'late'" (click)="setFilter('late')">Late</button>
+      <button type="button" [class.active]="filter() === 'closed'" (click)="setFilter('closed')">
+        Closed
+      </button>
+    </div>
+  </section>
+
+  <section class="layout-grid">
+    <article class="panel">
+      <h3>Pipeline Snapshot</h3>
+      <div class="snapshot-grid">
+        <div class="snapshot-card">
+          <p>Active</p>
+          <strong>{{ statusCounts().active | number }}</strong>
+        </div>
+        <div class="snapshot-card warn">
+          <p>At Risk</p>
+          <strong>{{ statusCounts().atRisk | number }}</strong>
+        </div>
+        <div class="snapshot-card danger">
+          <p>Late</p>
+          <strong>{{ statusCounts().late | number }}</strong>
+        </div>
+        <div class="snapshot-card muted">
+          <p>Closed</p>
+          <strong>{{ statusCounts().closed | number }}</strong>
+        </div>
+      </div>
+    </article>
+
+    <article class="panel borrowers-panel">
+      <h3>Borrowers</h3>
+      <p class="list-info">
+        CDK virtual list: {{ filteredClients().length | number }} filtered borrowers
+      </p>
+
+      <cdk-virtual-scroll-viewport
+        class="virtual-viewport"
+        [style.height.px]="viewportHeightPx"
+        [itemSize]="rowHeightPx"
+        [minBufferPx]="rowHeightPx * 8"
+        [maxBufferPx]="rowHeightPx * 16"
+      >
+        <button
+          class="client-row"
+          *cdkVirtualFor="let client of filteredClients(); trackBy: trackByClientId"
+          [class.selected]="selectedClientId() === client.id"
+          (click)="selectClient(client.id)"
+          type="button"
+        >
+          <div class="row-main">
+            <strong>{{ client.fullName }}</strong>
+            <span class="badge" [class]="client.status">{{ client.status }}</span>
+          </div>
+          <p>
+            {{ client.branch }} · {{ client.businessType }} ·
+            {{ client.outstanding | currency: 'ETB':'symbol':'1.0-0' }}
+          </p>
+        </button>
+      </cdk-virtual-scroll-viewport>
+    </article>
+
+    <article class="panel details-panel">
+      <h3>Borrower Details</h3>
+
+      @if (selectedClient(); as selected) {
+        @defer (when selectedClientId(); prefetch on idle) {
+          <div class="details-grid">
+            <div>
+              <p class="detail-label">Name</p>
+              <strong>{{ selected.fullName }}</strong>
+            </div>
+            <div>
+              <p class="detail-label">Status</p>
+              <span class="badge" [class]="selected.status">{{ selected.status }}</span>
+            </div>
+            <div>
+              <p class="detail-label">Outstanding</p>
+              <strong>{{ selected.outstanding | currency: 'ETB':'symbol':'1.0-0' }}</strong>
+            </div>
+            <div>
+              <p class="detail-label">Repayment Rate</p>
+              <strong>{{ selected.repaymentRate | percent: '1.1-1' }}</strong>
+            </div>
+            <div>
+              <p class="detail-label">Location</p>
+              <strong>{{ selected.branch }} · {{ selected.village }}</strong>
+            </div>
+            <div>
+              <p class="detail-label">Next Action</p>
+              <strong>{{ selectedClientAction() }}</strong>
+            </div>
+          </div>
+
+          <p class="meta">Last contact: {{ selected.lastContact | date: 'mediumDate' }}</p>
+
+          <div class="actions">
+            <button type="button" (click)="markContacted(selected)">Mark Contacted</button>
+            <button type="button" (click)="addPayment(selected)">Quick Payment</button>
+            <button type="button" (click)="escalate(selected)">Escalate Risk</button>
+          </div>
+        } @placeholder {
+          <p class="empty">Loading borrower detail panel...</p>
+        }
+      } @else {
+        <p class="empty">Select a borrower row to load detailed insight.</p>
+      }
+    </article>
+  </section>
+</section>
+
+<app-modal
+  [open]="createModalOpen()"
+  title="Add New Borrower"
+  (closed)="closeCreateModal()"
+>
+  <app-borrower-form (submitted)="addClient($event)" (cancelled)="closeCreateModal()"></app-borrower-form>
+</app-modal>

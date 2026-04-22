@@ -1,0 +1,62 @@
+<form class="form-grid" (ngSubmit)="submit()">
+  <label>
+    Full name
+    <input [(ngModel)]="draft.fullName" name="fullName" required />
+  </label>
+  <label>
+    Phone
+    <input [(ngModel)]="draft.phone" name="phone" />
+  </label>
+  <label>
+    Village
+    <input [(ngModel)]="draft.village" name="village" />
+  </label>
+  <label>
+    Branch
+    <select [(ngModel)]="draft.branch" name="branch">
+      <option>Addis Central</option>
+      <option>Bole East</option>
+      <option>Akaki South</option>
+    </select>
+  </label>
+  <label>
+    Officer
+    <select [(ngModel)]="draft.assignedOfficer" name="assignedOfficer">
+      <option>Officer Miki</option>
+      <option>Officer Selam</option>
+      <option>Officer Dawit</option>
+    </select>
+  </label>
+  <label>
+    Segment
+    <select [(ngModel)]="draft.segment" name="segment">
+      <option value="individual">Individual</option>
+      <option value="group">Group</option>
+      <option value="sme">SME</option>
+    </select>
+  </label>
+  <label>
+    Business type
+    <input [(ngModel)]="draft.businessType" name="businessType" required />
+  </label>
+  <label>
+    Loan amount
+    <input type="number" [(ngModel)]="draft.loanAmount" name="loanAmount" min="1000" />
+  </label>
+  <label>
+    Due in (days)
+    <input type="number" [(ngModel)]="draft.dueInDays" name="dueInDays" min="1" />
+  </label>
+  <label>
+    Latitude
+    <input type="number" [(ngModel)]="draft.latitude" name="latitude" step="0.0001" />
+  </label>
+  <label>
+    Longitude
+    <input type="number" [(ngModel)]="draft.longitude" name="longitude" step="0.0001" />
+  </label>
+  <div class="action-row">
+    <button class="ghost" type="button" (click)="cancel()">Cancel</button>
+    <button class="submit" type="submit">Add Borrower</button>
+  </div>
+</form>

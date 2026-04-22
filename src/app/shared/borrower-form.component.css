@@ -1,0 +1,46 @@
+.form-grid {
+  display: grid;
+  gap: 0.65rem;
+}
+
+label {
+  display: grid;
+  gap: 0.18rem;
+  font-size: 0.84rem;
+  color: #4f3f39;
+}
+
+input,
+select {
+  border: 1px solid #dbcfc8;
+  border-radius: 10px;
+  padding: 0.55rem 0.58rem;
+  font: inherit;
+}
+
+.action-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.submit {
+  border: 0;
+  border-radius: 10px;
+  background: #7f3b20;
+  color: #fff7f3;
+  padding: 0.62rem 0.8rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.ghost {
+  border: 1px solid #dbcfc8;
+  border-radius: 10px;
+  background: #fff7f2;
+  color: #66463b;
+  padding: 0.62rem 0.8rem;
+  cursor: pointer;
+  font-weight: 600;
+}

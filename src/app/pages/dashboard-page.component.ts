@@ -15,14 +15,19 @@ export class DashboardPageComponent {
   private readonly store = inject(PortfolioStoreService);
 
   readonly summary = this.store.summary;
-  readonly riskQueue = this.store.riskQueue;
-  readonly repaymentReport = this.store.repaymentReport;
+  readonly stagePipeline = this.store.stagePipeline;
+  readonly interactionMix = this.store.interactionMix;
+  readonly ownerPerformance = this.store.ownerPerformance;
+  readonly behaviorPatterns = this.store.behaviorPatterns;
+  readonly pipelineChart = this.store.pipelineChart;
+  readonly touchpointChart = this.store.touchpointChart;
+
   readonly hydrated = this.store.hydrated;
   readonly storageEngine = this.store.storageEngine;
-  readonly clientCount = this.store.clientCount;
+  readonly contactCount = this.store.contactCount;
 
-  exposureWidth(outstanding: number): number {
-    const totalOutstanding = this.summary().totalOutstanding;
-    return totalOutstanding > 0 ? (outstanding / totalOutstanding) * 100 : 0;
+  stageWidth(count: number): number {
+    const total = this.summary().totalContacts;
+    return total > 0 ? (count / total) * 100 : 0;
   }
 }

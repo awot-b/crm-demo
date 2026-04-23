@@ -1,404 +1,774 @@
 import { Injectable, computed, signal } from '@angular/core';
 import {
-  BorrowerClient,
-  BranchExposure,
-  ClientStatus,
-  CreateClientInput,
+  BehaviorPatternPoint,
+  ContactRecord,
+  CreateContactInput,
+  CreateInteractionInput,
   DashboardSummary,
-  RepaymentReportPoint,
-  RiskQueueItem
+  InteractionMixPoint,
+  InteractionRecord,
+  LeadStage,
+  OwnerPerformancePoint,
+  ReportChartPoint,
+  StagePipelinePoint
 } from './models';
 
-interface GeoPoint {
-  latitude: number;
-  longitude: number;
-}
-
-interface PortfolioState {
-  clients: BorrowerClient[];
+interface CrmState {
+  contacts: ContactRecord[];
+  interactions: InteractionRecord[];
   hydrated: boolean;
   storage: 'indexeddb' | 'memory';
 }
 
-interface PortfolioAnalytics {
-  summary: DashboardSummary;
-  riskQueue: RiskQueueItem[];
-  repaymentReport: RepaymentReportPoint[];
+interface OwnerAggregate {
+  owner: string;
+  openLeads: number;
+  wonDeals: number;
+  lostDeals: number;
+  pipelineValue: number;
 }
 
-const TARGET_BORROWER_COUNT = 100_000;
-const STORAGE_DB = 'microfinance-demo-db';
-const STORAGE_DB_VERSION = 1;
-const CLIENT_STORE = 'clients';
+interface CrmAnalytics {
+  summary: DashboardSummary;
+  pipeline: StagePipelinePoint[];
+  interactionMix: InteractionMixPoint[];
+  ownerPerformance: OwnerPerformancePoint[];
+  behaviorPatterns: BehaviorPatternPoint[];
+  pipelineChart: ReportChartPoint[];
+  touchpointChart: ReportChartPoint[];
+}
 
-const BRANCH_HUBS: Record<string, GeoPoint> = {
-  'Addis Central': { latitude: 8.9806, longitude: 38.7578 },
-  'Bole East': { latitude: 8.9972, longitude: 38.7871 },
-  'Akaki South': { latitude: 8.8825, longitude: 38.8005 }
+const TARGET_CONTACT_COUNT = 100_000;
+const STORAGE_DB = 'full-crm-demo-db';
+const STORAGE_DB_VERSION = 1;
+const CONTACT_STORE = 'contacts';
+const INTERACTION_STORE = 'interactions';
+const STAGE_ORDER_STEP = 1024;
+
+const STAGE_FLOW: LeadStage[] = [
+  'initial-contact',
+  'qualified',
+  'proposal',
+  'negotiation',
+  'closed-won',
+  'closed-lost'
+];
+
+const OPEN_STAGES = new Set<LeadStage>(['initial-contact', 'qualified', 'proposal', 'negotiation']);
+
+const STAGE_LABELS: Record<LeadStage, string> = {
+  'initial-contact': 'Initial Contact',
+  qualified: 'Qualified',
+  proposal: 'Proposal',
+  negotiation: 'Negotiation',
+  'closed-won': 'Closed Won',
+  'closed-lost': 'Closed Lost'
 };
 
-const BRANCHES = Object.keys(BRANCH_HUBS);
-const OFFICERS = ['Officer Miki', 'Officer Selam', 'Officer Dawit', 'Officer Ruth', 'Officer Abel'];
-const SEGMENTS: BorrowerClient['segment'][] = ['individual', 'group', 'sme'];
-const BUSINESS_TYPES = [
-  'Coffee Retail',
-  'Produce Trading',
-  'Tailoring',
-  'Dairy Supply',
-  'Street Food',
-  'Repair Workshop',
-  'Poultry',
-  'Phone Accessories',
-  'Grain Milling',
-  'Small Pharmacy'
-];
-const VILLAGES = [
-  'Kirkos',
-  'Lideta',
-  'Gerji',
-  'Bole Bulbula',
-  'Kality',
-  'Akaki',
-  'Mexico',
-  'Summit',
-  'Sar Bet',
-  'Gofa'
+const TOUCHPOINT_LABELS: Record<InteractionRecord['type'], string> = {
+  email: 'Email',
+  call: 'Call',
+  meeting: 'Meeting',
+  'support-ticket': 'Support Ticket'
+};
+
+const FIRST_NAMES = [
+  'Amina',
+  'Noah',
+  'Liya',
+  'Mason',
+  'Sara',
+  'Eli',
+  'Hana',
+  'Lucas',
+  'Mia',
+  'David',
+  'Nora',
+  'Abel',
+  'Ruth',
+  'Ben',
+  'Tigist',
+  'Yonas'
 ];
 
-const RECOMMENDATIONS = [
-  'Schedule same-day visit with flexible repayment plan.',
-  'Escalate to group guarantor and trigger reminder sequence.',
-  'Offer short grace extension tied to weekly check-ins.',
-  'Prioritize field collection visit within 48 hours.'
+const LAST_NAMES = [
+  'Bekele',
+  'Nguyen',
+  'Johnson',
+  'Kim',
+  'Alemu',
+  'Garcia',
+  'Patel',
+  'Brown',
+  'Ibrahim',
+  'Miller',
+  'Silva',
+  'Chen'
+];
+
+const COMPANIES = [
+  'Blue Cedar Logistics',
+  'Vertex Foods',
+  'Atlas Energy',
+  'Summit Retail Group',
+  'BrightCare Health',
+  'Nova Learning Labs',
+  'Orbit Mobility',
+  'Pioneer AgriWorks',
+  'Kite Commerce',
+  'Echo Security'
+];
+
+const TITLES = [
+  'Operations Manager',
+  'Finance Director',
+  'Customer Success Lead',
+  'Procurement Head',
+  'Founder',
+  'Regional Manager',
+  'Sales Manager',
+  'Support Manager'
+];
+
+const OWNERS = ['Miki', 'Selam', 'Dawit', 'Ruth', 'Abel', 'Marta'];
+const CITIES = ['Addis Ababa', 'Nairobi', 'Kigali', 'Lagos', 'Accra', 'Dar es Salaam'];
+
+const NOTE_BANK = [
+  'Interested in automation for customer onboarding and follow-up cadence.',
+  'Needs support SLA guarantees before procurement can move forward.',
+  'Prefers monthly billing with quarterly performance reviews.',
+  'Comparing 2 competitors and requested implementation timeline.',
+  'Warm intro from partner network, decision team already engaged.',
+  'Expansion deal connected to support quality and account growth.'
+];
+
+const SUBJECT_BANK = [
+  'Discovery follow-up',
+  'Solution walkthrough',
+  'Pricing clarification',
+  'Support case update',
+  'Executive alignment meeting',
+  'Contract redline review'
 ];
 
 @Injectable({ providedIn: 'root' })
 export class PortfolioStoreService {
-  private readonly state = signal<PortfolioState>({
-    clients: [],
+  private readonly state = signal<CrmState>({
+    contacts: [],
+    interactions: [],
     hydrated: false,
     storage: 'indexeddb'
   });
 
   private dbPromise?: Promise<IDBDatabase>;
-  private readonly analyticsMemo = memoizeByRef((clients: BorrowerClient[]) =>
-    this.buildAnalytics(clients)
+  private readonly analyticsMemo = memoizeByRefs(
+    (contacts: ContactRecord[], interactions: InteractionRecord[]) =>
+      this.buildAnalytics(contacts, interactions)
+  );
+  private readonly interactionMapMemo = memoizeByRef((interactions: InteractionRecord[]) =>
+    this.buildInteractionMap(interactions)
   );
 
-  readonly clients = computed(() => this.state().clients);
-  readonly clientCount = computed(() => this.state().clients.length);
+  readonly contacts = computed(() => this.state().contacts);
+  readonly interactions = computed(() => this.state().interactions);
+  readonly contactCount = computed(() => this.state().contacts.length);
   readonly hydrated = computed(() => this.state().hydrated);
   readonly storageEngine = computed(() => this.state().storage);
 
-  private readonly analytics = computed(() => this.analyticsMemo(this.clients()));
+  private readonly analytics = computed(() => this.analyticsMemo(this.contacts(), this.interactions()));
   readonly summary = computed(() => this.analytics().summary);
-  readonly riskQueue = computed(() => this.analytics().riskQueue);
-  readonly repaymentReport = computed(() => this.analytics().repaymentReport);
+  readonly stagePipeline = computed(() => this.analytics().pipeline);
+  readonly interactionMix = computed(() => this.analytics().interactionMix);
+  readonly ownerPerformance = computed(() => this.analytics().ownerPerformance);
+  readonly behaviorPatterns = computed(() => this.analytics().behaviorPatterns);
+  readonly pipelineChart = computed(() => this.analytics().pipelineChart);
+  readonly touchpointChart = computed(() => this.analytics().touchpointChart);
+
+  private readonly interactionMap = computed(() => this.interactionMapMemo(this.interactions()));
 
   constructor() {
     void this.bootstrap();
   }
 
-  addClient(input: CreateClientInput): void {
-    const client: BorrowerClient = {
-      id: this.makeId(),
+  addContact(input: CreateContactInput): void {
+    const now = new Date().toISOString();
+    const stage = input.stage;
+    const contact: ContactRecord = {
+      id: this.makeId('ct'),
       fullName: input.fullName.trim(),
+      email: input.email.trim().toLowerCase(),
       phone: input.phone.trim(),
-      village: input.village.trim(),
-      branch: input.branch.trim(),
-      assignedOfficer: input.assignedOfficer.trim(),
-      segment: input.segment,
-      businessType: input.businessType.trim(),
-      loanAmount: Number(input.loanAmount),
-      outstanding: Number(input.loanAmount),
-      dueDate: this.toIsoDate(input.dueInDays),
-      daysPastDue: 0,
-      repaymentRate: 1,
-      lastContact: new Date().toISOString(),
-      latitude: Number(input.latitude),
-      longitude: Number(input.longitude),
-      status: 'active'
+      company: input.company.trim(),
+      title: input.title.trim(),
+      owner: input.owner.trim(),
+      city: input.city.trim(),
+      country: input.country.trim(),
+      social: {
+        linkedin: input.social.linkedin.trim(),
+        x: input.social.x.trim(),
+        telegram: input.social.telegram.trim()
+      },
+      stage,
+      stageOrder: this.nextStageOrder(stage),
+      leadScore: clamp(Math.round(input.leadScore), 0, 100),
+      estimatedDealValue: Math.max(0, Math.round(input.estimatedDealValue)),
+      createdAt: now,
+      updatedAt: now,
+      lastInteractionAt: now,
+      interactionCount: 0,
+      notes: input.notes.trim()
     };
 
-    const nextClients = [client, ...this.clients()];
-    this.commit(nextClients);
-    void this.persistPut(client);
+    const nextContacts = [contact, ...this.contacts()];
+    this.state.update((state) => ({ ...state, contacts: nextContacts }));
+    void this.persistContact(contact);
   }
 
-  touchClient(clientId: string): void {
-    this.updateOne(clientId, (client) => ({
-      ...client,
-      lastContact: new Date().toISOString()
+  addInteraction(input: CreateInteractionInput): void {
+    const contacts = this.contacts();
+    const index = contacts.findIndex((contact) => contact.id === input.contactId);
+    if (index < 0) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const interaction: InteractionRecord = {
+      id: this.makeId('it'),
+      contactId: input.contactId,
+      type: input.type,
+      direction: input.direction,
+      outcome: input.outcome,
+      subject: input.subject.trim(),
+      summary: input.summary.trim(),
+      openedTicketId: input.openedTicketId?.trim() || null,
+      happenedAt: now,
+      actor: input.actor.trim()
+    };
+
+    const scoreShift =
+      interaction.outcome === 'positive' ? 4 : interaction.outcome === 'negative' ? -5 : 1;
+    const existing = contacts[index];
+    const updated: ContactRecord = {
+      ...existing,
+      updatedAt: now,
+      lastInteractionAt: now,
+      interactionCount: existing.interactionCount + 1,
+      leadScore: clamp(existing.leadScore + scoreShift, 0, 100)
+    };
+
+    const nextContacts = [...contacts];
+    nextContacts[index] = updated;
+
+    const nextInteractions = [interaction, ...this.interactions()];
+    this.state.update((state) => ({
+      ...state,
+      contacts: nextContacts,
+      interactions: nextInteractions
+    }));
+
+    void this.persistContact(updated);
+    void this.persistInteraction(interaction);
+  }
+
+  advanceStage(contactId: string): void {
+    this.updateStageByFlow(contactId, 1);
+  }
+
+  regressStage(contactId: string): void {
+    this.updateStageByFlow(contactId, -1);
+  }
+
+  markClosedWon(contactId: string): void {
+    this.setStage(contactId, 'closed-won');
+  }
+
+  markClosedLost(contactId: string): void {
+    this.setStage(contactId, 'closed-lost');
+  }
+
+  setStage(contactId: string, stage: LeadStage): void {
+    const targetOrder = this.nextStageOrder(stage);
+    this.moveContact(contactId, stage, targetOrder);
+  }
+
+  moveContact(contactId: string, stage: LeadStage, stageOrder: number): void {
+    this.updateContact(contactId, (contact) => ({
+      ...contact,
+      stage,
+      stageOrder,
+      updatedAt: new Date().toISOString()
     }));
   }
 
-  recordPayment(clientId: string, amount: number): void {
-    this.updateOne(clientId, (client) => {
-      const safeAmount = Math.max(0, amount);
-      const outstanding = Math.max(0, client.outstanding - safeAmount);
-      const repaid = client.loanAmount - outstanding;
-      const repaymentRate = client.loanAmount > 0 ? repaid / client.loanAmount : 1;
-      const daysPastDue = Math.max(0, client.daysPastDue - 5);
-      const next = {
-        ...client,
-        outstanding,
-        repaymentRate,
-        daysPastDue,
-        lastContact: new Date().toISOString()
-      };
-      return { ...next, status: this.deriveStatus(next) };
-    });
-  }
-
-  escalateRisk(clientId: string): void {
-    this.updateOne(clientId, (client) => {
-      const next = {
-        ...client,
-        daysPastDue: client.daysPastDue + 7,
-        lastContact: new Date().toISOString()
-      };
-      return { ...next, status: this.deriveStatus(next) };
-    });
-  }
-
   resetDemoData(): void {
-    const nextClients = this.generateBorrowers(TARGET_BORROWER_COUNT);
-    this.commit(nextClients);
-    void this.persistReplaceAll(nextClients);
+    const { contacts, interactions } = this.generateSeedData(TARGET_CONTACT_COUNT);
+    this.state.update((state) => ({ ...state, contacts, interactions }));
+    void this.persistReplaceAll(contacts, interactions);
+  }
+
+  interactionsForContact(contactId: string): InteractionRecord[] {
+    return this.interactionMap().get(contactId) ?? [];
+  }
+
+  stageLabel(stage: LeadStage): string {
+    return STAGE_LABELS[stage];
   }
 
   private async bootstrap(): Promise<void> {
     if (typeof indexedDB === 'undefined') {
-      const fallback = this.generateBorrowers(3_000);
-      this.state.set({ clients: fallback, hydrated: true, storage: 'memory' });
+      const fallback = this.generateSeedData(8_000);
+      this.state.set({ ...fallback, hydrated: true, storage: 'memory' });
       return;
     }
 
     try {
       const db = await this.openDb();
-      const existing = await this.readAllClients(db);
-      const clients =
-        existing.length >= TARGET_BORROWER_COUNT
-          ? existing
-          : await this.seedAndStore(db, TARGET_BORROWER_COUNT);
+      const existingContacts = await this.readAllContacts(db);
+      const existingInteractions = await this.readAllInteractions(db);
 
+      const seedNeeded = existingContacts.length < TARGET_CONTACT_COUNT;
+      if (seedNeeded) {
+        const seeded = this.generateSeedData(TARGET_CONTACT_COUNT);
+        await this.replaceAllData(db, seeded.contacts, seeded.interactions);
+        this.state.set({
+          contacts: seeded.contacts,
+          interactions: seeded.interactions,
+          hydrated: true,
+          storage: 'indexeddb'
+        });
+        return;
+      }
+
+      const normalizedContacts = this.normalizeContactsForBoard(existingContacts);
       this.state.set({
-        clients: clients.map((client) => ({ ...client, status: this.deriveStatus(client) })),
+        contacts: normalizedContacts,
+        interactions: sortInteractions(existingInteractions),
         hydrated: true,
         storage: 'indexeddb'
       });
     } catch {
-      const fallback = this.generateBorrowers(8_000);
-      this.state.set({ clients: fallback, hydrated: true, storage: 'memory' });
+      const fallback = this.generateSeedData(10_000);
+      this.state.set({ ...fallback, hydrated: true, storage: 'memory' });
     }
   }
 
-  private updateOne(clientId: string, updater: (client: BorrowerClient) => BorrowerClient): void {
-    const clients = this.clients();
-    const index = clients.findIndex((client) => client.id === clientId);
+  private updateStageByFlow(contactId: string, direction: 1 | -1): void {
+    this.updateContact(contactId, (contact) => {
+      const index = STAGE_FLOW.indexOf(contact.stage);
+      const nextIndex = clamp(index + direction, 0, STAGE_FLOW.length - 1);
+      const nextStage = STAGE_FLOW[nextIndex];
+      return {
+        ...contact,
+        stage: nextStage,
+        stageOrder:
+          nextStage === contact.stage ? contact.stageOrder : this.nextStageOrder(nextStage),
+        updatedAt: new Date().toISOString()
+      };
+    });
+  }
+
+  private updateContact(contactId: string, updater: (contact: ContactRecord) => ContactRecord): void {
+    const contacts = this.contacts();
+    const index = contacts.findIndex((contact) => contact.id === contactId);
     if (index < 0) {
       return;
     }
 
-    const updatedClient = updater(clients[index]);
-    const nextClients = [...clients];
-    nextClients[index] = updatedClient;
-    this.commit(nextClients);
-    void this.persistPut(updatedClient);
+    const updated = updater(contacts[index]);
+    const nextContacts = [...contacts];
+    nextContacts[index] = updated;
+
+    this.state.update((state) => ({ ...state, contacts: nextContacts }));
+    void this.persistContact(updated);
   }
 
-  private commit(nextClients: BorrowerClient[]): void {
-    this.state.update((state) => ({ ...state, clients: nextClients }));
-  }
+  private buildAnalytics(
+    contacts: ContactRecord[],
+    interactions: InteractionRecord[]
+  ): CrmAnalytics {
+    const stageMap = new Map<LeadStage, { count: number; amount: number }>(
+      STAGE_FLOW.map((stage) => [stage, { count: 0, amount: 0 }])
+    );
+    const ownerMap = new Map<string, OwnerAggregate>();
 
-  private buildAnalytics(clients: BorrowerClient[]): PortfolioAnalytics {
-    let totalOutstanding = 0;
-    let totalDisbursed = 0;
-    let weightedRepayment = 0;
-    let par30Amount = 0;
-    let activeBorrowers = 0;
+    let totalLeads = 0;
+    let wonDeals = 0;
+    let lostDeals = 0;
+    let openPipelineValue = 0;
+    let highIntent = 0;
+    let staleLeads = 0;
+    let freshLeads = 0;
 
-    const branchExposureMap = new Map<string, BranchExposure>();
-    const reportMap = new Map<
-      string,
-      { weightedRepayment: number; disbursed: number; outstanding: number; clients: number }
-    >();
+    const now = Date.now();
 
-    const riskCandidates: RiskQueueItem[] = [];
-
-    for (const client of clients) {
-      totalOutstanding += client.outstanding;
-      totalDisbursed += client.loanAmount;
-      weightedRepayment += client.loanAmount * client.repaymentRate;
-      if (client.daysPastDue >= 30) {
-        par30Amount += client.outstanding;
-      }
-      if (client.status !== 'closed') {
-        activeBorrowers += 1;
+    for (const contact of contacts) {
+      const stage = stageMap.get(contact.stage);
+      if (stage) {
+        stage.count += 1;
+        stage.amount += contact.estimatedDealValue;
       }
 
-      const branchExposure = branchExposureMap.get(client.branch) ?? {
-        branch: client.branch,
-        outstanding: 0,
-        clients: 0,
-        atRiskClients: 0
-      };
-      branchExposure.outstanding += client.outstanding;
-      branchExposure.clients += 1;
-      if (client.status === 'at-risk' || client.status === 'late') {
-        branchExposure.atRiskClients += 1;
+      const owner =
+        ownerMap.get(contact.owner) ??
+        ({
+          owner: contact.owner,
+          openLeads: 0,
+          wonDeals: 0,
+          lostDeals: 0,
+          pipelineValue: 0
+        } satisfies OwnerAggregate);
+
+      if (OPEN_STAGES.has(contact.stage)) {
+        totalLeads += 1;
+        owner.openLeads += 1;
+        owner.pipelineValue += contact.estimatedDealValue;
+        openPipelineValue += contact.estimatedDealValue;
+
+        if (contact.leadScore >= 75) {
+          highIntent += 1;
+        }
+
+        const ageDays = (now - new Date(contact.lastInteractionAt).getTime()) / (1000 * 60 * 60 * 24);
+        if (ageDays >= 14) {
+          staleLeads += 1;
+        } else {
+          freshLeads += 1;
+        }
+      } else if (contact.stage === 'closed-won') {
+        wonDeals += 1;
+        owner.wonDeals += 1;
+      } else if (contact.stage === 'closed-lost') {
+        lostDeals += 1;
+        owner.lostDeals += 1;
       }
-      branchExposureMap.set(client.branch, branchExposure);
 
-      const reportEntry = reportMap.get(client.branch) ?? {
-        weightedRepayment: 0,
-        disbursed: 0,
-        outstanding: 0,
-        clients: 0
-      };
-      reportEntry.weightedRepayment += client.repaymentRate * client.loanAmount;
-      reportEntry.disbursed += client.loanAmount;
-      reportEntry.outstanding += client.outstanding;
-      reportEntry.clients += 1;
-      reportMap.set(client.branch, reportEntry);
+      ownerMap.set(contact.owner, owner);
+    }
 
-      if (client.status !== 'closed') {
-        const riskScore = this.calculateRiskScore(client);
-        this.insertTopRisk(
-          riskCandidates,
-          {
-            id: client.id,
-            fullName: client.fullName,
-            branch: client.branch,
-            outstanding: client.outstanding,
-            riskScore,
-            recommendation: RECOMMENDATIONS[Math.floor(riskScore) % RECOMMENDATIONS.length]
-          },
-          6
-        );
+    const touchpointCounts: Record<InteractionRecord['type'], number> = {
+      email: 0,
+      call: 0,
+      meeting: 0,
+      'support-ticket': 0
+    };
 
+    let positiveMeetings = 0;
+    let meetingsTotal = 0;
+
+    for (const interaction of interactions) {
+      touchpointCounts[interaction.type] += 1;
+      if (interaction.type === 'meeting') {
+        meetingsTotal += 1;
+        if (interaction.outcome === 'positive') {
+          positiveMeetings += 1;
+        }
       }
     }
 
-    const branchExposure = [...branchExposureMap.values()].sort((a, b) => b.outstanding - a.outstanding);
+    const interactionTotal = interactions.length;
 
-    const repaymentReport: RepaymentReportPoint[] = [...reportMap.entries()]
-      .map(([label, aggregate]) => ({
-        label,
-        repaymentPct:
-          aggregate.disbursed > 0 ? (aggregate.weightedRepayment / aggregate.disbursed) * 100 : 0,
-        targetPct: 90,
-        outstanding: aggregate.outstanding,
-        clients: aggregate.clients
-      }))
-      .sort((a, b) => b.outstanding - a.outstanding);
+    const pipelineBase = stageMap.get('initial-contact')?.count ?? 0;
+    const pipeline: StagePipelinePoint[] = STAGE_FLOW.map((stage) => {
+      const aggregate = stageMap.get(stage) ?? { count: 0, amount: 0 };
+      return {
+        stage,
+        label: STAGE_LABELS[stage],
+        count: aggregate.count,
+        amount: aggregate.amount,
+        conversionFromStart:
+          pipelineBase > 0 ? (aggregate.count / pipelineBase) * 100 : 0
+      };
+    });
 
+    const interactionMix: InteractionMixPoint[] = (Object.keys(touchpointCounts) as Array<
+      InteractionRecord['type']
+    >)
+      .map((type) => {
+        const count = touchpointCounts[type];
+        return {
+          type,
+          label: TOUCHPOINT_LABELS[type],
+          count,
+          percent: interactionTotal > 0 ? (count / interactionTotal) * 100 : 0
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+
+    const ownerPerformance: OwnerPerformancePoint[] = [...ownerMap.values()]
+      .map((owner) => {
+        const decisions = owner.wonDeals + owner.lostDeals;
+        return {
+          owner: owner.owner,
+          openLeads: owner.openLeads,
+          wonDeals: owner.wonDeals,
+          conversionRate: decisions > 0 ? owner.wonDeals / decisions : 0,
+          pipelineValue: owner.pipelineValue
+        };
+      })
+      .sort((a, b) => b.pipelineValue - a.pipelineValue);
+
+    const decisions = wonDeals + lostDeals;
     const summary: DashboardSummary = {
-      totalDisbursed,
-      totalOutstanding,
-      repaymentRate: totalDisbursed > 0 ? weightedRepayment / totalDisbursed : 0,
-      par30: totalOutstanding > 0 ? par30Amount / totalOutstanding : 0,
-      activeBorrowers,
-      branchExposure
+      totalContacts: contacts.length,
+      totalLeads,
+      wonDeals,
+      lostDeals,
+      openPipelineValue,
+      avgInteractionsPerContact: contacts.length > 0 ? interactionTotal / contacts.length : 0,
+      conversionRate: decisions > 0 ? wonDeals / decisions : 0
     };
+
+    const behaviorPatterns: BehaviorPatternPoint[] = [
+      {
+        label: 'High-intent leads',
+        value: totalLeads > 0 ? (highIntent / totalLeads) * 100 : 0,
+        hint: `${highIntent.toLocaleString()} leads scored 75+`
+      },
+      {
+        label: 'Fresh engagement',
+        value: totalLeads > 0 ? (freshLeads / totalLeads) * 100 : 0,
+        hint: `${freshLeads.toLocaleString()} leads touched in last 14 days`
+      },
+      {
+        label: 'Stale opportunities',
+        value: totalLeads > 0 ? (staleLeads / totalLeads) * 100 : 0,
+        hint: `${staleLeads.toLocaleString()} leads without recent touchpoint`
+      },
+      {
+        label: 'Meeting win signal',
+        value: meetingsTotal > 0 ? (positiveMeetings / meetingsTotal) * 100 : 0,
+        hint: `${positiveMeetings.toLocaleString()} positive meetings`
+      }
+    ];
+
+    const pipelineChart: ReportChartPoint[] = pipeline.map((point) => ({
+      label: point.label,
+      value: point.conversionFromStart,
+      target: point.stage === 'closed-won' ? 35 : undefined,
+      meta: `${point.count.toLocaleString()} leads`
+    }));
+
+    const touchpointChart: ReportChartPoint[] = interactionMix.map((point) => ({
+      label: point.label,
+      value: point.percent,
+      target: point.type === 'meeting' ? 28 : undefined,
+      meta: `${point.count.toLocaleString()} interactions`
+    }));
 
     return {
       summary,
-      riskQueue: riskCandidates,
-      repaymentReport
+      pipeline,
+      interactionMix,
+      ownerPerformance,
+      behaviorPatterns,
+      pipelineChart,
+      touchpointChart
     };
   }
 
-  private calculateRiskScore(client: BorrowerClient): number {
-    const overdueComponent = client.daysPastDue * 1.8;
-    const repaymentComponent = (1 - client.repaymentRate) * 60;
-    const exposureComponent = client.outstanding / 4500;
-    return overdueComponent + repaymentComponent + exposureComponent;
+  private buildInteractionMap(
+    interactions: InteractionRecord[]
+  ): Map<string, InteractionRecord[]> {
+    const map = new Map<string, InteractionRecord[]>();
+    for (const interaction of interactions) {
+      const bucket = map.get(interaction.contactId);
+      if (bucket) {
+        bucket.push(interaction);
+      } else {
+        map.set(interaction.contactId, [interaction]);
+      }
+    }
+    return map;
   }
 
-  private insertTopRisk(target: RiskQueueItem[], item: RiskQueueItem, limit: number): void {
-    if (target.length < limit) {
-      target.push(item);
-      target.sort((a, b) => b.riskScore - a.riskScore);
-      return;
-    }
-
-    const last = target[target.length - 1];
-    if (last && item.riskScore > last.riskScore) {
-      target[target.length - 1] = item;
-      target.sort((a, b) => b.riskScore - a.riskScore);
-    }
-  }
-
-  private deriveStatus(client: BorrowerClient): ClientStatus {
-    if (client.outstanding <= 0) {
-      return 'closed';
-    }
-    if (client.daysPastDue >= 30 || client.repaymentRate < 0.65) {
-      return 'late';
-    }
-    if (client.daysPastDue >= 10 || client.repaymentRate < 0.85) {
-      return 'at-risk';
-    }
-    return 'active';
-  }
-
-  private toIsoDate(daysOffset: number): string {
-    const date = new Date();
-    date.setDate(date.getDate() + daysOffset);
-    return date.toISOString();
-  }
-
-  private makeId(): string {
-    if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-      return crypto.randomUUID();
-    }
-    return `c_${Math.random().toString(36).slice(2, 11)}`;
-  }
-
-  private generateBorrowers(count: number): BorrowerClient[] {
-    const clients: BorrowerClient[] = [];
+  private generateSeedData(count: number): {
+    contacts: ContactRecord[];
+    interactions: InteractionRecord[];
+  } {
+    const contacts: ContactRecord[] = [];
+    const interactions: InteractionRecord[] = [];
+    const now = Date.now();
+    const nextStageOrder: Record<LeadStage, number> = {
+      'initial-contact': 0,
+      qualified: 0,
+      proposal: 0,
+      negotiation: 0,
+      'closed-won': 0,
+      'closed-lost': 0
+    };
 
     for (let i = 0; i < count; i += 1) {
-      const branch = BRANCHES[i % BRANCHES.length];
-      const officer = OFFICERS[i % OFFICERS.length];
-      const segment = SEGMENTS[i % SEGMENTS.length];
-      const businessType = BUSINESS_TYPES[i % BUSINESS_TYPES.length];
-      const village = VILLAGES[i % VILLAGES.length];
-      const baseLoan = 35_000 + (i % 170) * 1_350;
-      const repaymentRate = 0.52 + ((i * 37) % 45) / 100;
-      const normalizedRepayment = Math.min(0.99, Math.max(0.5, repaymentRate));
-      const outstanding = Math.max(0, Math.round(baseLoan * (1 - normalizedRepayment * 0.92)));
-      const daysPastDue = (i * 19) % 47;
-      const dueOffset = (i % 24) - 8;
-      const branchHub = BRANCH_HUBS[branch];
-      const latOffset = ((i % 17) - 8) * 0.0027;
-      const lonOffset = (((i * 7) % 17) - 8) * 0.0025;
+      const first = FIRST_NAMES[i % FIRST_NAMES.length];
+      const last = LAST_NAMES[(i * 7) % LAST_NAMES.length];
+      const fullName = `${first} ${last}`;
+      const company = COMPANIES[i % COMPANIES.length];
+      const owner = OWNERS[i % OWNERS.length];
+      const title = TITLES[(i * 3) % TITLES.length];
+      const city = CITIES[(i * 5) % CITIES.length];
+      const leadScore = 38 + ((i * 13) % 61);
+      const stage = this.seedStage(i);
+      const stageOrder = nextStageOrder[stage];
+      nextStageOrder[stage] += STAGE_ORDER_STEP;
+      const dealValue = 8_500 + ((i * 197) % 140_000);
+      const createdAt = new Date(now - ((i * 17) % 240) * 86_400_000).toISOString();
+      const lastInteractionAt = new Date(now - ((i * 11) % 41) * 86_400_000).toISOString();
 
-      const client: BorrowerClient = {
-        id: `demo-${i + 1}`,
-        fullName: `Borrower ${i + 1}`,
-        phone: `09${String(10000000 + (i % 89999999)).slice(0, 8)}`,
-        village,
-        branch,
-        assignedOfficer: officer,
-        segment,
-        businessType,
-        loanAmount: baseLoan,
-        outstanding,
-        dueDate: this.toIsoDate(dueOffset),
-        daysPastDue,
-        repaymentRate: normalizedRepayment,
-        lastContact: this.toIsoDate(-(i % 22)),
-        latitude: branchHub.latitude + latOffset,
-        longitude: branchHub.longitude + lonOffset,
-        status: 'active'
+      const contact: ContactRecord = {
+        id: `ct-seed-${i + 1}`,
+        fullName,
+        email: `${first.toLowerCase()}.${last.toLowerCase()}${i % 91}@example-crm.com`,
+        phone: `+251-9${String(10000000 + (i % 89999999)).slice(0, 8)}`,
+        company,
+        title,
+        owner,
+        city,
+        country: 'Ethiopia',
+        social: {
+          linkedin: `linkedin.com/in/${first.toLowerCase()}-${last.toLowerCase()}-${i % 499}`,
+          x: `@${first.toLowerCase()}${(i * 9) % 999}`,
+          telegram: `@${last.toLowerCase()}_${(i * 11) % 777}`
+        },
+        stage,
+        stageOrder,
+        leadScore,
+        estimatedDealValue: dealValue,
+        createdAt,
+        updatedAt: lastInteractionAt,
+        lastInteractionAt,
+        interactionCount: 0,
+        notes: NOTE_BANK[i % NOTE_BANK.length]
       };
 
-      clients.push({ ...client, status: this.deriveStatus(client) });
+      const interactionCount = i % 3 === 0 ? 2 : i % 2 === 0 ? 1 : 0;
+      let latestInteraction = contact.lastInteractionAt;
+
+      for (let j = 0; j < interactionCount; j += 1) {
+        const happenedAt = new Date(now - (((i * 7 + j * 5) % 65) + 1) * 86_400_000).toISOString();
+        if (happenedAt > latestInteraction) {
+          latestInteraction = happenedAt;
+        }
+
+        const type = this.seedInteractionType(i, j);
+        const outcome = this.seedOutcome(i, j);
+        interactions.push({
+          id: `it-seed-${i + 1}-${j + 1}`,
+          contactId: contact.id,
+          type,
+          direction: (i + j) % 2 === 0 ? 'outbound' : 'inbound',
+          outcome,
+          subject: SUBJECT_BANK[(i + j) % SUBJECT_BANK.length],
+          summary: `${TOUCHPOINT_LABELS[type]} touchpoint captured for pipeline progression.`,
+          openedTicketId: type === 'support-ticket' ? `TCK-${10_000 + ((i + j) % 50_000)}` : null,
+          happenedAt,
+          actor: owner
+        });
+      }
+
+      contact.lastInteractionAt = latestInteraction;
+      contact.updatedAt = latestInteraction;
+      contact.interactionCount = interactionCount;
+      contacts.push(contact);
     }
 
-    return clients;
+    return {
+      contacts,
+      interactions: sortInteractions(interactions)
+    };
+  }
+
+  private seedStage(i: number): LeadStage {
+    const mod = i % 100;
+    if (mod < 36) {
+      return 'initial-contact';
+    }
+    if (mod < 62) {
+      return 'qualified';
+    }
+    if (mod < 80) {
+      return 'proposal';
+    }
+    if (mod < 92) {
+      return 'negotiation';
+    }
+    if (mod < 97) {
+      return 'closed-won';
+    }
+    return 'closed-lost';
+  }
+
+  private seedInteractionType(i: number, j: number): InteractionRecord['type'] {
+    const value = (i + j) % 12;
+    if (value < 5) {
+      return 'email';
+    }
+    if (value < 8) {
+      return 'call';
+    }
+    if (value < 10) {
+      return 'meeting';
+    }
+    return 'support-ticket';
+  }
+
+  private seedOutcome(i: number, j: number): InteractionRecord['outcome'] {
+    const value = (i * 3 + j * 5) % 10;
+    if (value < 5) {
+      return 'positive';
+    }
+    if (value < 8) {
+      return 'neutral';
+    }
+    return 'negative';
+  }
+
+  private nextStageOrder(stage: LeadStage): number {
+    let maxOrder = -STAGE_ORDER_STEP;
+    for (const contact of this.contacts()) {
+      if (contact.stage === stage && Number.isFinite(contact.stageOrder) && contact.stageOrder > maxOrder) {
+        maxOrder = contact.stageOrder;
+      }
+    }
+
+    return maxOrder + STAGE_ORDER_STEP;
+  }
+
+  private normalizeContactsForBoard(contacts: ContactRecord[]): ContactRecord[] {
+    const nextOrderByStage: Record<LeadStage, number> = {
+      'initial-contact': 0,
+      qualified: 0,
+      proposal: 0,
+      negotiation: 0,
+      'closed-won': 0,
+      'closed-lost': 0
+    };
+
+    for (const contact of contacts) {
+      if (!Number.isFinite(contact.stageOrder)) {
+        continue;
+      }
+
+      nextOrderByStage[contact.stage] = Math.max(
+        nextOrderByStage[contact.stage],
+        contact.stageOrder + STAGE_ORDER_STEP
+      );
+    }
+
+    let changed = false;
+    const normalized = contacts.map((contact) => {
+      if (Number.isFinite(contact.stageOrder)) {
+        return contact;
+      }
+
+      const stageOrder = nextOrderByStage[contact.stage];
+      nextOrderByStage[contact.stage] += STAGE_ORDER_STEP;
+      changed = true;
+      return {
+        ...contact,
+        stageOrder
+      };
+    });
+
+    return changed ? normalized : contacts;
   }
 
   private async openDb(): Promise<IDBDatabase> {
@@ -408,12 +778,21 @@ export class PortfolioStoreService {
 
     this.dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(STORAGE_DB, STORAGE_DB_VERSION);
+
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(CLIENT_STORE)) {
-          db.createObjectStore(CLIENT_STORE, { keyPath: 'id' });
+
+        if (!db.objectStoreNames.contains(CONTACT_STORE)) {
+          db.createObjectStore(CONTACT_STORE, { keyPath: 'id' });
+        }
+
+        if (!db.objectStoreNames.contains(INTERACTION_STORE)) {
+          const store = db.createObjectStore(INTERACTION_STORE, { keyPath: 'id' });
+          store.createIndex('by-contact', 'contactId', { unique: false });
+          store.createIndex('by-date', 'happenedAt', { unique: false });
         }
       };
+
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error ?? new Error('Failed to open IndexedDB'));
     });
@@ -421,60 +800,116 @@ export class PortfolioStoreService {
     return this.dbPromise;
   }
 
-  private async readAllClients(db: IDBDatabase): Promise<BorrowerClient[]> {
+  private async readAllContacts(db: IDBDatabase): Promise<ContactRecord[]> {
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(CLIENT_STORE, 'readonly');
-      const store = tx.objectStore(CLIENT_STORE);
+      const tx = db.transaction(CONTACT_STORE, 'readonly');
+      const store = tx.objectStore(CONTACT_STORE);
       const request = store.getAll();
-      request.onsuccess = () => resolve((request.result as BorrowerClient[]) ?? []);
-      request.onerror = () => reject(request.error ?? new Error('Failed to read clients'));
+      request.onsuccess = () => resolve((request.result as ContactRecord[]) ?? []);
+      request.onerror = () => reject(request.error ?? new Error('Failed to read contacts'));
     });
   }
 
-  private async seedAndStore(db: IDBDatabase, count: number): Promise<BorrowerClient[]> {
-    const clients = this.generateBorrowers(count);
-    await this.replaceAllClients(db, clients);
-    return clients;
+  private async readAllInteractions(db: IDBDatabase): Promise<InteractionRecord[]> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(INTERACTION_STORE, 'readonly');
+      const store = tx.objectStore(INTERACTION_STORE);
+      const request = store.getAll();
+      request.onsuccess = () => resolve((request.result as InteractionRecord[]) ?? []);
+      request.onerror = () => reject(request.error ?? new Error('Failed to read interactions'));
+    });
   }
 
-  private async persistReplaceAll(clients: BorrowerClient[]): Promise<void> {
+  private async persistReplaceAll(
+    contacts: ContactRecord[],
+    interactions: InteractionRecord[]
+  ): Promise<void> {
     if (this.storageEngine() !== 'indexeddb') {
       return;
     }
     const db = await this.openDb();
-    await this.replaceAllClients(db, clients);
+    await this.replaceAllData(db, contacts, interactions);
   }
 
-  private async replaceAllClients(db: IDBDatabase, clients: BorrowerClient[]): Promise<void> {
+  private async replaceAllData(
+    db: IDBDatabase,
+    contacts: ContactRecord[],
+    interactions: InteractionRecord[]
+  ): Promise<void> {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(CLIENT_STORE, 'readwrite');
-      const store = tx.objectStore(CLIENT_STORE);
-      store.clear();
-      for (const client of clients) {
-        store.put(client);
+      const tx = db.transaction([CONTACT_STORE, INTERACTION_STORE], 'readwrite');
+      const contactStore = tx.objectStore(CONTACT_STORE);
+      const interactionStore = tx.objectStore(INTERACTION_STORE);
+
+      contactStore.clear();
+      interactionStore.clear();
+
+      for (const contact of contacts) {
+        contactStore.put(contact);
       }
+
+      for (const interaction of interactions) {
+        interactionStore.put(interaction);
+      }
+
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Failed to replace clients'));
-      tx.onabort = () => reject(tx.error ?? new Error('Replace clients aborted'));
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to replace CRM data'));
+      tx.onabort = () => reject(tx.error ?? new Error('CRM replace transaction aborted'));
     });
   }
 
-  private async persistPut(client: BorrowerClient): Promise<void> {
+  private async persistContact(contact: ContactRecord): Promise<void> {
     if (this.storageEngine() !== 'indexeddb') {
       return;
     }
+
     const db = await this.openDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(CLIENT_STORE, 'readwrite');
-      tx.objectStore(CLIENT_STORE).put(client);
+      const tx = db.transaction(CONTACT_STORE, 'readwrite');
+      tx.objectStore(CONTACT_STORE).put(contact);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Failed to persist client'));
-      tx.onabort = () => reject(tx.error ?? new Error('Persist client aborted'));
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to persist contact'));
+      tx.onabort = () => reject(tx.error ?? new Error('Persist contact transaction aborted'));
     });
+  }
+
+  private async persistInteraction(interaction: InteractionRecord): Promise<void> {
+    if (this.storageEngine() !== 'indexeddb') {
+      return;
+    }
+
+    const db = await this.openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(INTERACTION_STORE, 'readwrite');
+      tx.objectStore(INTERACTION_STORE).put(interaction);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to persist interaction'));
+      tx.onabort = () => reject(tx.error ?? new Error('Persist interaction transaction aborted'));
+    });
+  }
+
+  private makeId(prefix: string): string {
+    if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+      return `${prefix}_${crypto.randomUUID()}`;
+    }
+
+    return `${prefix}_${Math.random().toString(36).slice(2, 11)}`;
   }
 }
 
-function memoizeByRef<TArg extends object, TResult>(fn: (arg: TArg) => TResult): (arg: TArg) => TResult {
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function sortInteractions(interactions: InteractionRecord[]): InteractionRecord[] {
+  return [...interactions].sort((a, b) =>
+    a.happenedAt === b.happenedAt ? 0 : a.happenedAt > b.happenedAt ? -1 : 1
+  );
+}
+
+function memoizeByRef<TArg extends object, TResult>(
+  fn: (arg: TArg) => TResult
+): (arg: TArg) => TResult {
   let cachedArg: TArg | undefined;
   let cachedResult: TResult | undefined;
 
@@ -482,8 +917,28 @@ function memoizeByRef<TArg extends object, TResult>(fn: (arg: TArg) => TResult):
     if (cachedArg === arg && cachedResult !== undefined) {
       return cachedResult;
     }
+
     cachedArg = arg;
     cachedResult = fn(arg);
+    return cachedResult;
+  };
+}
+
+function memoizeByRefs<TArgA extends object, TArgB extends object, TResult>(
+  fn: (argA: TArgA, argB: TArgB) => TResult
+): (argA: TArgA, argB: TArgB) => TResult {
+  let cachedArgA: TArgA | undefined;
+  let cachedArgB: TArgB | undefined;
+  let cachedResult: TResult | undefined;
+
+  return (argA: TArgA, argB: TArgB): TResult => {
+    if (cachedArgA === argA && cachedArgB === argB && cachedResult !== undefined) {
+      return cachedResult;
+    }
+
+    cachedArgA = argA;
+    cachedArgB = argB;
+    cachedResult = fn(argA, argB);
     return cachedResult;
   };
 }

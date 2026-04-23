@@ -2,12 +2,14 @@
   <div class="chart-row" *ngFor="let point of points">
     <div class="label">
       <strong>{{ point.label }}</strong>
-      <small>{{ point.outstanding | currency: 'ETB':'symbol':'1.0-0' }} · {{ point.clients }} clients</small>
+      <small>{{ point.meta }}</small>
     </div>
+
     <div class="track">
-      <div class="target-line" [style.left.%]="chartWidth(point.targetPct)"></div>
-      <div class="fill" [style.width.%]="chartWidth(point.repaymentPct)"></div>
+      <div class="fill" [style.width.%]="chartWidth(point.value)"></div>
+      <div class="target-line" *ngIf="point.target !== undefined" [style.left.%]="chartWidth(point.target)"></div>
     </div>
-    <p class="value">{{ point.repaymentPct | number: '1.0-0' }}%</p>
+
+    <p class="value">{{ point.value | number: '1.0-0' }}%</p>
   </div>
 </div>

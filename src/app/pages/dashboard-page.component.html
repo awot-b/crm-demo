@@ -1,30 +1,36 @@
 <section class="dashboard">
   <header class="hero">
-    <p class="eyebrow">Microfinance Intelligence</p>
-    <h1>Portfolio Optimization Dashboard</h1>
+    <p class="eyebrow">Data Analytics & Reporting</p>
+    <h1>CRM Revenue Intelligence Dashboard</h1>
     <p class="subtitle">
-      Engine: {{ storageEngine() }} · Borrowers: {{ clientCount() | number }}
-      <span *ngIf="!hydrated()">· Preparing large dataset...</span>
+      Engine: {{ storageEngine() }} · Contacts: {{ contactCount() | number }}
+      <span *ngIf="!hydrated()">· preparing CRM analytics...</span>
     </p>
   </header>
 
   <section class="kpi-grid" *ngIf="hydrated(); else loadingKpi">
     <article class="kpi-card">
-      <p>Outstanding Portfolio</p>
-      <h2>{{ summary().totalOutstanding | currency: 'ETB':'symbol':'1.0-0' }}</h2>
-      <small>Disbursed: {{ summary().totalDisbursed | currency: 'ETB':'symbol':'1.0-0' }}</small>
+      <p>Total Contacts</p>
+      <h2>{{ summary().totalContacts | number }}</h2>
+      <small>Leads in pipeline: {{ summary().totalLeads | number }}</small>
     </article>
 
     <article class="kpi-card">
-      <p>Repayment Quality</p>
-      <h2>{{ summary().repaymentRate | percent: '1.1-1' }}</h2>
-      <small>PAR30: {{ summary().par30 | percent: '1.1-1' }}</small>
+      <p>Open Pipeline Value</p>
+      <h2>{{ summary().openPipelineValue | currency: 'USD':'symbol':'1.0-0' }}</h2>
+      <small>Avg interactions/contact: {{ summary().avgInteractionsPerContact | number: '1.1-1' }}</small>
     </article>
 
     <article class="kpi-card">
-      <p>Active Borrowers</p>
-      <h2>{{ summary().activeBorrowers | number }}</h2>
-      <small>Across {{ summary().branchExposure.length }} branches</small>
+      <p>Closed Won</p>
+      <h2>{{ summary().wonDeals | number }}</h2>
+      <small>Closed lost: {{ summary().lostDeals | number }}</small>
+    </article>
+
+    <article class="kpi-card highlight">
+      <p>Conversion Rate</p>
+      <h2>{{ summary().conversionRate | percent: '1.1-1' }}</h2>
+      <small>Won / (Won + Lost)</small>
     </article>
   </section>
 
@@ -37,53 +43,71 @@
   @defer (on viewport; prefetch on idle) {
     <section class="panel-grid" *ngIf="hydrated()">
       <article class="panel">
-        <h3>Branch Exposure</h3>
-        <div class="exposure-list">
-          <div class="exposure-item" *ngFor="let branch of summary().branchExposure">
+        <h3>Pipeline Funnel Conversion</h3>
+        <p class="chart-caption">Conversion measured from initial-contact baseline.</p>
+        <app-report-chart [points]="pipelineChart()"></app-report-chart>
+      </article>
+
+      <article class="panel">
+        <h3>Touchpoint Mix</h3>
+        <p class="chart-caption">Distribution of emails, calls, meetings, and support tickets.</p>
+        <app-report-chart [points]="touchpointChart()"></app-report-chart>
+      </article>
+
+      <article class="panel">
+        <h3>Lead Pipeline by Stage</h3>
+        <div class="stage-list">
+          <div class="stage-item" *ngFor="let stage of stagePipeline()">
             <div class="row">
-              <strong>{{ branch.branch }}</strong>
-              <span>{{ branch.outstanding | currency: 'ETB':'symbol':'1.0-0' }}</span>
+              <strong>{{ stage.label }}</strong>
+              <span>{{ stage.count | number }}</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill" [style.width.%]="exposureWidth(branch.outstanding)"></div>
+              <div class="bar-fill" [style.width.%]="stageWidth(stage.count)"></div>
             </div>
-            <small>{{ branch.atRiskClients }}/{{ branch.clients }} clients at risk</small>
+            <small>
+              {{ stage.amount | currency: 'USD':'symbol':'1.0-0' }} ·
+              {{ stage.conversionFromStart | number: '1.0-0' }}% of initial contacts
+            </small>
           </div>
         </div>
       </article>
 
-      
-
       <article class="panel">
-        <h3>Repayment Report Chart</h3>
-        <p class="chart-caption">Target line is 90% repayment quality for each branch.</p>
-        <app-report-chart [points]="repaymentReport()"></app-report-chart>
+        <h3>Customer Behavior Patterns</h3>
+        <div class="behavior-grid">
+          <div class="behavior-item" *ngFor="let metric of behaviorPatterns()">
+            <p>{{ metric.label }}</p>
+            <strong>{{ metric.value | number: '1.0-0' }}%</strong>
+            <small>{{ metric.hint }}</small>
+          </div>
+        </div>
       </article>
     </section>
   } @placeholder {
     <section class="panel-grid loading-grid">
-      <article class="panel skeleton" *ngFor="let n of [1, 2, 3]"></article>
+      <article class="panel skeleton" *ngFor="let n of [1, 2, 3, 4]"></article>
     </section>
   }
 
   @defer (on interaction) {
     <article class="panel queue" *ngIf="hydrated()">
-      <h3>Risk Queue: Next Best Action</h3>
-      <div class="queue-row" *ngFor="let item of riskQueue()">
+      <h3>Sales Performance by Owner</h3>
+      <div class="queue-row" *ngFor="let owner of ownerPerformance()">
         <div>
-          <strong>{{ item.fullName }}</strong>
-          <p>{{ item.branch }} · score {{ item.riskScore | number: '1.0-0' }}</p>
+          <strong>{{ owner.owner }}</strong>
+          <p>{{ owner.openLeads | number }} open leads · {{ owner.wonDeals | number }} won</p>
         </div>
         <div>
-          <p class="amount">{{ item.outstanding | currency: 'ETB':'symbol':'1.0-0' }}</p>
-          <small>{{ item.recommendation }}</small>
+          <p class="amount">{{ owner.pipelineValue | currency: 'USD':'symbol':'1.0-0' }}</p>
+          <small>Conversion {{ owner.conversionRate | percent: '1.0-1' }}</small>
         </div>
       </div>
     </article>
   } @placeholder {
     <article class="panel">
-      <h3>Risk Queue: Deferred</h3>
-      <p class="empty">Scroll and interact to load detailed action queue.</p>
+      <h3>Sales Performance by Owner</h3>
+      <p class="empty">Interact with the page to load the owner leaderboard.</p>
     </article>
   }
 </section>

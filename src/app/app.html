@@ -1,22 +1,26 @@
 <div class="shell">
   <aside class="sidebar">
     <div class="sidebar-top">
-      <p class="brand">Microfinance Demo</p>
-      <h1>Field Ops Console</h1>
-      <p class="supporting">CRM + optimization + reports</p>
+      <p class="brand">CRM Suite Demo</p>
+      <h1>Revenue Operations</h1>
+      <p class="supporting">Contact management, pipeline, and analytics</p>
     </div>
 
     <nav>
-      <a routerLink="/dashboard" routerLinkActive="active">Portfolio Dashboard</a>
-      <a routerLink="/crm" routerLinkActive="active">CRM Workspace</a>
+      <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+        Analytics Dashboard
+      </a>
+      <a routerLink="/crm/contacts" routerLinkActive="active">Contact Management</a>
+      <a routerLink="/crm/pipeline" routerLinkActive="active">Pipeline Board</a>
+      <a routerLink="/crm/timeline" routerLinkActive="active">Touchpoint Timeline</a>
     </nav>
-
   </aside>
 
   <section class="workspace">
     <header class="app-header">
       <div>
-        <h2>Microfinance Control Center</h2>
+        <p class="header-label">Full CRM</p>
+        <h2>Contact Lifecycle Command Center</h2>
       </div>
     </header>
 
@@ -24,6 +28,6 @@
       <router-outlet></router-outlet>
     </main>
 
-    <footer class="app-footer">Demo environment for rapid product prototyping</footer>
+    <footer class="app-footer">Prototype powered by Angular signals, virtual scroll, defer, and IndexedDB</footer>
   </section>
 </div>

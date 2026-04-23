@@ -1,19 +1,19 @@
 .dashboard {
   display: grid;
-  gap: 1.25rem;
+  gap: 1.2rem;
 }
 
 .hero {
   border-radius: 18px;
   padding: 1.5rem;
-  color: #f4fff7;
+  color: #f2fdff;
   background:
-    radial-gradient(circle at 20% 20%, rgb(255 255 255 / 18%), transparent 45%),
-    linear-gradient(120deg, #144f34 0%, #1d7f5a 55%, #2fa36e 100%);
+    radial-gradient(circle at 18% 18%, rgb(255 255 255 / 18%), transparent 42%),
+    linear-gradient(118deg, #123b61 0%, #145f7a 52%, #1e8a9f 100%);
 }
 
 .hero h1 {
-  margin: 0.4rem 0;
+  margin: 0.35rem 0;
   font-size: clamp(1.3rem, 3vw, 2rem);
 }
 
@@ -26,70 +26,72 @@
 
 .subtitle {
   margin: 0;
-  max-width: 55ch;
+  max-width: 56ch;
 }
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(188px, 1fr));
   gap: 0.85rem;
-}
-
-.loading-grid {
-  opacity: 0.8;
 }
 
 .kpi-card {
   background: #ffffff;
   border-radius: 14px;
   padding: 1rem;
-  border: 1px solid #d9efe3;
+  border: 1px solid #d4e5ef;
 }
 
 .kpi-card p,
 .kpi-card small {
   margin: 0;
-  color: #2e5f49;
+  color: #416173;
 }
 
 .kpi-card h2 {
   margin: 0.4rem 0;
   font-size: 1.28rem;
+  color: #19364a;
 }
 
 .kpi-card.highlight {
-  background: #10311f;
-  border-color: #10311f;
+  background: #10324b;
+  border-color: #10324b;
 }
 
 .kpi-card.highlight p,
 .kpi-card.highlight h2,
 .kpi-card.highlight small {
-  color: #e9ffef;
+  color: #ebf8ff;
+}
+
+.loading-grid {
+  opacity: 0.78;
 }
 
 .panel-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 0.86rem;
 }
 
 .panel {
   background: #ffffff;
   border-radius: 14px;
-  border: 1px solid #d9efe3;
+  border: 1px solid #d4e5ef;
   padding: 1rem;
 }
 
 .panel h3 {
   margin-top: 0;
   margin-bottom: 0.85rem;
+  color: #1c3f54;
 }
 
 .skeleton {
   min-height: 110px;
   background:
-    linear-gradient(110deg, #f3faf5 8%, #e8f5ed 18%, #f3faf5 33%);
+    linear-gradient(110deg, #f1f8fd 8%, #e5f1f9 18%, #f1f8fd 33%);
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
 }
@@ -97,8 +99,18 @@
 .chart-caption {
   margin-top: -0.35rem;
   margin-bottom: 0.7rem;
-  color: #5f7769;
+  color: #607989;
   font-size: 0.85rem;
+}
+
+.stage-list {
+  display: grid;
+  gap: 0.76rem;
+}
+
+.stage-item {
+  display: grid;
+  gap: 0.32rem;
 }
 
 .row {
@@ -108,27 +120,51 @@
   gap: 0.75rem;
 }
 
-.exposure-list {
-  display: grid;
-  gap: 0.75rem;
+.row span {
+  color: #446679;
+  font-weight: 600;
 }
 
 .bar-track {
   width: 100%;
   height: 10px;
   border-radius: 999px;
-  background: #ecf6f0;
+  background: #ebf4f9;
   overflow: hidden;
 }
 
 .bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #1d7f5a, #30b375);
+  background: linear-gradient(90deg, #166f86, #1e9cb0);
 }
 
-.empty {
-  margin: 0.25rem 0 0;
-  color: #6b7f73;
+.stage-item small {
+  color: #5e7787;
+}
+
+.behavior-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.behavior-item {
+  border: 1px solid #e3edf3;
+  border-radius: 10px;
+  padding: 0.7rem;
+  background: #fbfeff;
+}
+
+.behavior-item p,
+.behavior-item small {
+  margin: 0;
+  color: #4d6878;
+}
+
+.behavior-item strong {
+  margin: 0.2rem 0;
+  display: block;
+  color: #174764;
 }
 
 .queue {
@@ -138,19 +174,25 @@
 
 .queue-row {
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: 1.2fr 1fr;
   gap: 1rem;
-  border-top: 1px solid #e7f3ec;
+  border-top: 1px solid #e7eff4;
   padding-top: 0.75rem;
 }
 
 .queue-row p {
   margin: 0.1rem 0;
+  color: #526d7d;
 }
 
 .amount {
   font-weight: 700;
-  color: #1f6948;
+  color: #1a546f;
+}
+
+.empty {
+  margin: 0.25rem 0 0;
+  color: #647b89;
 }
 
 @keyframes shimmer {
@@ -159,9 +201,13 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 760px) {
+  .behavior-grid {
+    grid-template-columns: 1fr;
+  }
+
   .queue-row {
     grid-template-columns: 1fr;
-    gap: 0.4rem;
+    gap: 0.45rem;
   }
 }

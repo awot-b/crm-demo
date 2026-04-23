@@ -1,0 +1,85 @@
+<form class="form-grid" (ngSubmit)="submit()">
+  <label>
+    Full name
+    <input [(ngModel)]="draft.fullName" name="fullName" required />
+  </label>
+
+  <label>
+    Email
+    <input [(ngModel)]="draft.email" name="email" type="email" required />
+  </label>
+
+  <label>
+    Phone
+    <input [(ngModel)]="draft.phone" name="phone" placeholder="+251-9..." />
+  </label>
+
+  <label>
+    Company
+    <input [(ngModel)]="draft.company" name="company" required />
+  </label>
+
+  <label>
+    Job title
+    <input [(ngModel)]="draft.title" name="title" />
+  </label>
+
+  <label>
+    Owner
+    <select [(ngModel)]="draft.owner" name="owner">
+      <option *ngFor="let owner of ownerOptions" [value]="owner">{{ owner }}</option>
+    </select>
+  </label>
+
+  <label>
+    Stage
+    <select [(ngModel)]="draft.stage" name="stage">
+      <option *ngFor="let stage of stageOptions" [value]="stage.value">{{ stage.label }}</option>
+    </select>
+  </label>
+
+  <label>
+    Lead score
+    <input type="number" [(ngModel)]="draft.leadScore" name="leadScore" min="0" max="100" />
+  </label>
+
+  <label>
+    Estimated deal value
+    <input type="number" [(ngModel)]="draft.estimatedDealValue" name="estimatedDealValue" min="0" />
+  </label>
+
+  <label>
+    City
+    <input [(ngModel)]="draft.city" name="city" />
+  </label>
+
+  <label>
+    Country
+    <input [(ngModel)]="draft.country" name="country" />
+  </label>
+
+  <label>
+    LinkedIn
+    <input [(ngModel)]="draft.social.linkedin" name="linkedin" placeholder="linkedin.com/in/..." />
+  </label>
+
+  <label>
+    X handle
+    <input [(ngModel)]="draft.social.x" name="x" placeholder="@handle" />
+  </label>
+
+  <label>
+    Telegram
+    <input [(ngModel)]="draft.social.telegram" name="telegram" placeholder="@username" />
+  </label>
+
+  <label class="full-width">
+    Notes
+    <textarea [(ngModel)]="draft.notes" name="notes" rows="3"></textarea>
+  </label>
+
+  <div class="action-row full-width">
+    <button class="ghost" type="button" (click)="cancel()">Cancel</button>
+    <button class="submit" type="submit">Create Contact</button>
+  </div>
+</form>

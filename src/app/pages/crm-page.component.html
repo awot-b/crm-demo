@@ -1,69 +1,91 @@
 <section class="crm">
   <header class="crm-header">
     <div>
-      <p class="eyebrow">CRM Workbench</p>
-      <h1>Borrower Relationship Manager</h1>
+      <p class="eyebrow">CRM Workspace</p>
+      <h1>Contact, Pipeline, and Interaction Hub</h1>
       <p>
-        {{ clientCount() | number }} borrowers loaded from {{ storageEngine() }}
-        <span *ngIf="!hydrated()">· initializing large portfolio...</span>
+        {{ contactCount() | number }} contacts loaded from {{ storageEngine() }}
+        <span *ngIf="!hydrated()">· loading dataset...</span>
       </p>
     </div>
+
     <div class="header-actions">
-      <button type="button" class="solid" (click)="openCreateModal()">+ Add Borrower</button>
-      <!-- <button type="button" class="ghost" (click)="resetDemoData()">Reset 100k Demo</button> -->
+      <button type="button" class="solid" (click)="openCreateModal()">+ New Contact</button>
+      <button type="button" class="ghost" (click)="openInteractionModal()" [disabled]="!selectedContact()">
+        + Log Interaction
+      </button>
     </div>
   </header>
+
+  <section class="kpi-strip" *ngIf="hydrated()">
+    <article>
+      <p>Total Leads</p>
+      <strong>{{ summary().totalLeads | number }}</strong>
+    </article>
+    <article>
+      <p>Open Pipeline</p>
+      <strong>{{ summary().openPipelineValue | currency: 'USD':'symbol':'1.0-0' }}</strong>
+    </article>
+    <article>
+      <p>Won Deals</p>
+      <strong>{{ summary().wonDeals | number }}</strong>
+    </article>
+    <article>
+      <p>Win Rate</p>
+      <strong>{{ summary().conversionRate | percent: '1.0-1' }}</strong>
+    </article>
+  </section>
+
+  <section class="route-actions panel" *ngIf="hydrated()">
+    <a class="route-card" routerLink="/crm/pipeline">
+      <h3>Pipeline Board</h3>
+      <p>Use drag and drop by stage, with owner and query filters.</p>
+    </a>
+
+    <a class="route-card" routerLink="/crm/timeline">
+      <h3>Touchpoint Timeline</h3>
+      <p>See chronological interactions from calls, emails, meetings, and tickets.</p>
+    </a>
+  </section>
 
   <section class="crm-tools">
     <input
       type="search"
       [ngModel]="query()"
       (ngModelChange)="query.set($event)"
-      placeholder="Search by borrower, business, branch, village"
+      placeholder="Search by name, email, company, owner"
     />
+
+    <div class="tool-row">
+      <label>
+        Owner
+        <select [ngModel]="ownerFilter()" (ngModelChange)="setOwnerFilter($event)">
+          <option value="all">All owners</option>
+          <option *ngFor="let owner of ownerOptions()" [value]="owner">{{ owner }}</option>
+        </select>
+      </label>
+    </div>
+
     <div class="chips">
-      <button type="button" [class.active]="filter() === 'all'" (click)="setFilter('all')">All</button>
-      <button type="button" [class.active]="filter() === 'active'" (click)="setFilter('active')">
-        Active
+      <button type="button" [class.active]="stageFilter() === 'all'" (click)="setStageFilter('all')">
+        All ({{ contactCount() | number }})
       </button>
-      <button type="button" [class.active]="filter() === 'at-risk'" (click)="setFilter('at-risk')">
-        At Risk
-      </button>
-      <button type="button" [class.active]="filter() === 'late'" (click)="setFilter('late')">Late</button>
-      <button type="button" [class.active]="filter() === 'closed'" (click)="setFilter('closed')">
-        Closed
+
+      <button
+        type="button"
+        *ngFor="let stage of stageOptions; trackBy: trackByStageOption"
+        [class.active]="stageFilter() === stage.value"
+        (click)="setStageFilter(stage.value)"
+      >
+        {{ stage.label }} ({{ stageCounts()[stage.value] | number }})
       </button>
     </div>
   </section>
 
   <section class="layout-grid">
-    <article class="panel">
-      <h3>Pipeline Snapshot</h3>
-      <div class="snapshot-grid">
-        <div class="snapshot-card">
-          <p>Active</p>
-          <strong>{{ statusCounts().active | number }}</strong>
-        </div>
-        <div class="snapshot-card warn">
-          <p>At Risk</p>
-          <strong>{{ statusCounts().atRisk | number }}</strong>
-        </div>
-        <div class="snapshot-card danger">
-          <p>Late</p>
-          <strong>{{ statusCounts().late | number }}</strong>
-        </div>
-        <div class="snapshot-card muted">
-          <p>Closed</p>
-          <strong>{{ statusCounts().closed | number }}</strong>
-        </div>
-      </div>
-    </article>
-
-    <article class="panel borrowers-panel">
-      <h3>Borrowers</h3>
-      <p class="list-info">
-        CDK virtual list: {{ filteredClients().length | number }} filtered borrowers
-      </p>
+    <article class="panel contacts-panel">
+      <h3>Contact Management</h3>
+      <p class="list-info">Virtual list: {{ filteredContacts().length | number }} matching contacts</p>
 
       <cdk-virtual-scroll-viewport
         class="virtual-viewport"
@@ -73,77 +95,189 @@
         [maxBufferPx]="rowHeightPx * 16"
       >
         <button
-          class="client-row"
-          *cdkVirtualFor="let client of filteredClients(); trackBy: trackByClientId"
-          [class.selected]="selectedClientId() === client.id"
-          (click)="selectClient(client.id)"
+          class="contact-row"
+          *cdkVirtualFor="let contact of filteredContacts(); trackBy: trackByContactId"
+          [class.selected]="selectedContactId() === contact.id"
+          (click)="selectContact(contact.id)"
           type="button"
         >
           <div class="row-main">
-            <strong>{{ client.fullName }}</strong>
-            <span class="badge" [class]="client.status">{{ client.status }}</span>
+            <strong>{{ contact.fullName }}</strong>
+            <span class="badge stage" [class]="contact.stage">{{ stageLabel(contact.stage) }}</span>
           </div>
-          <p>
-            {{ client.branch }} · {{ client.businessType }} ·
-            {{ client.outstanding | currency: 'ETB':'symbol':'1.0-0' }}
-          </p>
+          <p>{{ contact.company }} · {{ contact.owner }}</p>
+          <small>{{ contact.email }} · {{ contact.phone }}</small>
         </button>
       </cdk-virtual-scroll-viewport>
     </article>
 
     <article class="panel details-panel">
-      <h3>Borrower Details</h3>
+      <h3>Lead & Pipeline Management</h3>
 
-      @if (selectedClient(); as selected) {
-        @defer (when selectedClientId(); prefetch on idle) {
+      @if (selectedContact(); as selected) {
+        @defer (when selectedContactId(); prefetch on idle) {
           <div class="details-grid">
             <div>
-              <p class="detail-label">Name</p>
+              <p class="detail-label">Contact</p>
               <strong>{{ selected.fullName }}</strong>
             </div>
             <div>
-              <p class="detail-label">Status</p>
-              <span class="badge" [class]="selected.status">{{ selected.status }}</span>
+              <p class="detail-label">Current Stage</p>
+              <span class="badge stage" [class]="selected.stage">{{ stageLabel(selected.stage) }}</span>
             </div>
             <div>
-              <p class="detail-label">Outstanding</p>
-              <strong>{{ selected.outstanding | currency: 'ETB':'symbol':'1.0-0' }}</strong>
+              <p class="detail-label">Email</p>
+              <strong>{{ selected.email }}</strong>
             </div>
             <div>
-              <p class="detail-label">Repayment Rate</p>
-              <strong>{{ selected.repaymentRate | percent: '1.1-1' }}</strong>
+              <p class="detail-label">Phone</p>
+              <strong>{{ selected.phone }}</strong>
             </div>
             <div>
-              <p class="detail-label">Location</p>
-              <strong>{{ selected.branch }} · {{ selected.village }}</strong>
+              <p class="detail-label">Company</p>
+              <strong>{{ selected.company }} · {{ selected.title }}</strong>
             </div>
             <div>
-              <p class="detail-label">Next Action</p>
-              <strong>{{ selectedClientAction() }}</strong>
+              <p class="detail-label">Owner</p>
+              <strong>{{ selected.owner }}</strong>
+            </div>
+            <div>
+              <p class="detail-label">Social</p>
+              <strong>{{ selected.social.linkedin || selected.social.x || selected.social.telegram || 'Not set' }}</strong>
+            </div>
+            <div>
+              <p class="detail-label">Deal Value</p>
+              <strong>{{ selected.estimatedDealValue | currency: 'USD':'symbol':'1.0-0' }}</strong>
+            </div>
+            <div>
+              <p class="detail-label">Lead Score</p>
+              <strong>{{ selected.leadScore }} / 100</strong>
+            </div>
+            <div>
+              <p class="detail-label">Interactions</p>
+              <strong>{{ selected.interactionCount | number }}</strong>
             </div>
           </div>
 
-          <p class="meta">Last contact: {{ selected.lastContact | date: 'mediumDate' }}</p>
+          <p class="meta">Last touchpoint: {{ selected.lastInteractionAt | date: 'medium' }}</p>
+          <p class="notes"><strong>Notes:</strong> {{ selected.notes || 'No notes yet.' }}</p>
 
           <div class="actions">
-            <button type="button" (click)="markContacted(selected)">Mark Contacted</button>
-            <button type="button" (click)="addPayment(selected)">Quick Payment</button>
-            <button type="button" (click)="escalate(selected)">Escalate Risk</button>
+            <button type="button" (click)="regress(selected)">Move Back</button>
+            <button type="button" (click)="advance(selected)">Advance Stage</button>
+            <button type="button" (click)="closeWon(selected)">Close Won</button>
+            <button type="button" (click)="closeLost(selected)">Close Lost</button>
+            <button type="button" (click)="openInteractionModal()">Log Interaction</button>
           </div>
+
+          <section class="interaction-section">
+            <div class="section-head">
+              <h4>Interaction Tracking</h4>
+              <span>{{ selectedInteractions().length | number }} touchpoints</span>
+            </div>
+
+            @if (selectedInteractions().length > 0) {
+              <div class="interaction-list">
+                <article class="interaction-row" *ngFor="let item of selectedInteractions(); trackBy: trackByInteractionId">
+                  <div class="interaction-head">
+                    <strong>{{ item.subject }}</strong>
+                    <span class="badge type" [class]="item.type">{{ item.type }}</span>
+                  </div>
+                  <p>
+                    {{ item.happenedAt | date: 'medium' }} · {{ item.direction }} ·
+                    <span class="outcome" [class]="item.outcome">{{ item.outcome }}</span>
+                  </p>
+                  <small>{{ item.summary }}</small>
+                  <small *ngIf="item.openedTicketId">Ticket: {{ item.openedTicketId }}</small>
+                </article>
+              </div>
+            } @else {
+              <p class="empty">No interactions yet. Log the first touchpoint from the button above.</p>
+            }
+          </section>
         } @placeholder {
-          <p class="empty">Loading borrower detail panel...</p>
+          <p class="empty">Loading contact details...</p>
         }
       } @else {
-        <p class="empty">Select a borrower row to load detailed insight.</p>
+        <p class="empty">Select a contact to manage profile, pipeline stage, and touchpoints.</p>
       }
     </article>
   </section>
 </section>
 
-<app-modal
-  [open]="createModalOpen()"
-  title="Add New Borrower"
-  (closed)="closeCreateModal()"
->
-  <app-borrower-form (submitted)="addClient($event)" (cancelled)="closeCreateModal()"></app-borrower-form>
+<app-modal [open]="createModalOpen()" title="Create CRM Contact" (closed)="closeCreateModal()">
+  <app-contact-form (submitted)="addContact($event)" (cancelled)="closeCreateModal()"></app-contact-form>
+</app-modal>
+
+<app-modal [open]="interactionModalOpen()" title="Log Interaction" (closed)="closeInteractionModal()">
+  <form class="interaction-form" (ngSubmit)="logInteraction()">
+    <label>
+      Type
+      <select
+        [ngModel]="interactionDraft().type"
+        (ngModelChange)="updateInteractionDraft({ type: $event })"
+        name="type"
+      >
+        <option *ngFor="let item of interactionTypeOptions" [value]="item.value">{{ item.label }}</option>
+      </select>
+    </label>
+
+    <label>
+      Direction
+      <select
+        [ngModel]="interactionDraft().direction"
+        (ngModelChange)="updateInteractionDraft({ direction: $event })"
+        name="direction"
+      >
+        <option value="outbound">Outbound</option>
+        <option value="inbound">Inbound</option>
+      </select>
+    </label>
+
+    <label>
+      Outcome
+      <select
+        [ngModel]="interactionDraft().outcome"
+        (ngModelChange)="updateInteractionDraft({ outcome: $event })"
+        name="outcome"
+      >
+        <option *ngFor="let item of outcomeOptions" [value]="item.value">{{ item.label }}</option>
+      </select>
+    </label>
+
+    <label class="full-width">
+      Subject
+      <input
+        [ngModel]="interactionDraft().subject"
+        (ngModelChange)="updateInteractionDraft({ subject: $event })"
+        name="subject"
+        required
+      />
+    </label>
+
+    <label class="full-width">
+      Summary
+      <textarea
+        [ngModel]="interactionDraft().summary"
+        (ngModelChange)="updateInteractionDraft({ summary: $event })"
+        name="summary"
+        rows="3"
+        required
+      ></textarea>
+    </label>
+
+    <label class="full-width" *ngIf="interactionDraft().type === 'support-ticket'">
+      Ticket ID
+      <input
+        [ngModel]="interactionDraft().openedTicketId"
+        (ngModelChange)="updateInteractionDraft({ openedTicketId: $event })"
+        name="openedTicketId"
+      />
+    </label>
+
+    <div class="action-row full-width">
+      <button type="button" class="ghost" (click)="closeInteractionModal()">Cancel</button>
+      <button type="submit" class="solid">Save Interaction</button>
+    </div>
+  </form>
 </app-modal>

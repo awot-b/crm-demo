@@ -1,22 +1,53 @@
 import { CommonModule, DatePipe } from '@angular/common';
-import { ScrollingModule } from '@angular/cdk/scrolling';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ContactRecord, InteractionRecord, InteractionType } from '../core/models';
+import { ContactRecord, InteractionRecord, InteractionType, LeadStage } from '../core/models';
 import { PortfolioStoreService } from '../core/portfolio-store.service';
 
 type OwnerFilter = 'all' | string;
 type TypeFilter = 'all' | InteractionType;
+type WindowDays = 7 | 14 | 30;
 
 interface TimelineEntry {
   interaction: InteractionRecord;
   contact: ContactRecord | null;
+  stage: LeadStage;
 }
+
+interface TimelineDateColumn {
+  key: string;
+  label: string;
+  weekday: string;
+}
+
+interface TimelineMatrixCell {
+  dayKey: string;
+  count: number;
+  preview: TimelineEntry[];
+  overflow: number;
+}
+
+interface TimelineStageRow {
+  stage: LeadStage;
+  label: string;
+  total: number;
+  cells: TimelineMatrixCell[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STAGE_OPTIONS: Array<{ stage: LeadStage; label: string }> = [
+  { stage: 'initial-contact', label: 'Initial Contact' },
+  { stage: 'qualified', label: 'Qualified' },
+  { stage: 'proposal', label: 'Proposal' },
+  { stage: 'negotiation', label: 'Negotiation' },
+  { stage: 'closed-won', label: 'Closed Won' },
+  { stage: 'closed-lost', label: 'Closed Lost' }
+];
 
 @Component({
   selector: 'app-touchpoint-timeline-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, DatePipe],
+  imports: [CommonModule, FormsModule, DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './touchpoint-timeline-page.component.html',
   styleUrl: './touchpoint-timeline-page.component.css'
@@ -31,9 +62,8 @@ export class TouchpointTimelinePageComponent {
   readonly query = signal('');
   readonly ownerFilter = signal<OwnerFilter>('all');
   readonly typeFilter = signal<TypeFilter>('all');
-
-  readonly viewportHeightPx = 760;
-  readonly rowHeightPx = 128;
+  readonly daysWindow = signal<WindowDays>(14);
+  readonly windowOptions: WindowDays[] = [7, 14, 30];
 
   private readonly contactMapMemo = memoizeContactMap();
   private readonly timelineFilterMemo = memoizeTimelineFilter();
@@ -46,7 +76,7 @@ export class TouchpointTimelinePageComponent {
     return [...owners].sort((a, b) => a.localeCompare(b));
   });
 
-  readonly timeline = computed(() =>
+  readonly timelineEntries = computed(() =>
     this.timelineFilterMemo(
       this.interactions(),
       this.contactMapMemo(this.contacts()),
@@ -56,6 +86,83 @@ export class TouchpointTimelinePageComponent {
     )
   );
 
+  readonly dateColumns = computed<TimelineDateColumn[]>(() => buildDateColumns(this.daysWindow()));
+
+  readonly timelineMatrix = computed<TimelineStageRow[]>(() => {
+    const columns = this.dateColumns();
+    const daySet = new Set<string>(columns.map((column) => column.key));
+
+    const grouped: Record<LeadStage, Map<string, TimelineEntry[]>> = {
+      'initial-contact': new Map<string, TimelineEntry[]>(),
+      qualified: new Map<string, TimelineEntry[]>(),
+      proposal: new Map<string, TimelineEntry[]>(),
+      negotiation: new Map<string, TimelineEntry[]>(),
+      'closed-won': new Map<string, TimelineEntry[]>(),
+      'closed-lost': new Map<string, TimelineEntry[]>()
+    };
+
+    const totals: Record<LeadStage, number> = {
+      'initial-contact': 0,
+      qualified: 0,
+      proposal: 0,
+      negotiation: 0,
+      'closed-won': 0,
+      'closed-lost': 0
+    };
+
+    for (const entry of this.timelineEntries()) {
+      const dayKey = toDayKey(entry.interaction.happenedAt);
+      if (!dayKey || !daySet.has(dayKey)) {
+        continue;
+      }
+
+      const stageMap = grouped[entry.stage];
+      const bucket = stageMap.get(dayKey);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        stageMap.set(dayKey, [entry]);
+      }
+      totals[entry.stage] += 1;
+    }
+
+    for (const stage of STAGE_OPTIONS) {
+      for (const entries of grouped[stage.stage].values()) {
+        entries.sort((a, b) =>
+          a.interaction.happenedAt === b.interaction.happenedAt
+            ? 0
+            : a.interaction.happenedAt > b.interaction.happenedAt
+              ? -1
+              : 1
+        );
+      }
+    }
+
+    return STAGE_OPTIONS.map((stage) => {
+      const stageMap = grouped[stage.stage];
+      const cells: TimelineMatrixCell[] = columns.map((column) => {
+        const entries = stageMap.get(column.key) ?? [];
+        const preview = entries.slice(0, 2);
+
+        return {
+          dayKey: column.key,
+          count: entries.length,
+          preview,
+          overflow: Math.max(0, entries.length - preview.length)
+        };
+      });
+
+      return {
+        stage: stage.stage,
+        label: stage.label,
+        total: totals[stage.stage],
+        cells
+      };
+    });
+  });
+
+  readonly timelineCount = computed(() => this.timelineMatrix().reduce((sum, row) => sum + row.total, 0));
+
   setOwnerFilter(value: OwnerFilter): void {
     this.ownerFilter.set(value);
   }
@@ -64,9 +171,60 @@ export class TouchpointTimelinePageComponent {
     this.typeFilter.set(value);
   }
 
+  setDaysWindow(value: WindowDays | string): void {
+    const parsed = Number(value);
+    if (parsed === 7 || parsed === 14 || parsed === 30) {
+      this.daysWindow.set(parsed);
+    }
+  }
+
+  trackByDateKey(_index: number, column: TimelineDateColumn): string {
+    return column.key;
+  }
+
+  trackByStage(_index: number, row: TimelineStageRow): LeadStage {
+    return row.stage;
+  }
+
+  trackByDayKey(_index: number, cell: TimelineMatrixCell): string {
+    return cell.dayKey;
+  }
+
   trackByInteractionId(_index: number, entry: TimelineEntry): string {
     return entry.interaction.id;
   }
+}
+
+function buildDateColumns(days: WindowDays): TimelineDateColumn[] {
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const columns: TimelineDateColumn[] = [];
+
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(dayStart - offset * DAY_MS);
+    columns.push({
+      key: formatDayKey(date),
+      label: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      weekday: date.toLocaleDateString(undefined, { weekday: 'short' })
+    });
+  }
+
+  return columns;
+}
+
+function toDayKey(timestamp: string): string | null {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return formatDayKey(date);
+}
+
+function formatDayKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function memoizeContactMap(): (contacts: ContactRecord[]) => Map<string, ContactRecord> {
@@ -120,6 +278,7 @@ function memoizeTimelineFilter(): (
     for (const interaction of interactions) {
       const contact = contactMap.get(interaction.contactId) ?? null;
       const recordOwner = contact?.owner ?? interaction.actor;
+      const stage = contact?.stage ?? 'initial-contact';
 
       if (owner !== 'all' && recordOwner !== owner) {
         continue;
@@ -130,13 +289,14 @@ function memoizeTimelineFilter(): (
       }
 
       if (query) {
-        const haystack = `${interaction.subject} ${interaction.summary} ${interaction.type} ${interaction.direction} ${interaction.outcome} ${interaction.actor} ${interaction.openedTicketId ?? ''} ${contact?.fullName ?? ''} ${contact?.company ?? ''} ${recordOwner}`.toLowerCase();
+        const haystack =
+          `${interaction.subject} ${interaction.summary} ${interaction.type} ${interaction.direction} ${interaction.outcome} ${interaction.actor} ${interaction.openedTicketId ?? ''} ${contact?.fullName ?? ''} ${contact?.company ?? ''} ${recordOwner} ${stage}`.toLowerCase();
         if (!haystack.includes(query)) {
           continue;
         }
       }
 
-      cachedResult.push({ interaction, contact });
+      cachedResult.push({ interaction, contact, stage });
     }
 
     cachedInteractions = interactions;

@@ -1,9 +1,9 @@
 <section class="timeline-page">
   <header class="hero">
     <p class="eyebrow">Interaction Tracking</p>
-    <h1>Touchpoint Timeline</h1>
+    <h1>Touchpoint Timeline Matrix</h1>
     <p class="subtitle" *ngIf="hydrated(); else loadingText">
-      {{ timeline().length | number }} matching interactions from your CRM activity feed
+      {{ timelineCount() | number }} matching interactions mapped across date and stage
     </p>
     <ng-template #loadingText>
       <p class="subtitle">Loading interaction history...</p>
@@ -36,44 +36,66 @@
         <option value="support-ticket">Support Ticket</option>
       </select>
     </label>
+
+    <label>
+      Date window
+      <select [ngModel]="daysWindow()" (ngModelChange)="setDaysWindow($event)">
+        <option *ngFor="let dayWindow of windowOptions" [ngValue]="dayWindow">
+          Last {{ dayWindow }} days
+        </option>
+      </select>
+    </label>
   </section>
 
-  @if (hydrated() && timeline().length > 0) {
-    <cdk-virtual-scroll-viewport
-      class="timeline-viewport"
-      [style.height.px]="viewportHeightPx"
-      [itemSize]="rowHeightPx"
-      [minBufferPx]="rowHeightPx * 8"
-      [maxBufferPx]="rowHeightPx * 16"
-    >
-      <article class="timeline-row" *cdkVirtualFor="let entry of timeline(); trackBy: trackByInteractionId">
-        <aside class="time-col">
-          <strong>{{ entry.interaction.happenedAt | date: 'MMM d, y' }}</strong>
-          <small>{{ entry.interaction.happenedAt | date: 'h:mm a' }}</small>
-        </aside>
+  @if (hydrated() && timelineCount() > 0) {
+    <section class="matrix-shell">
+      <p class="axis-note">
+        X-axis: Date
+        <span aria-hidden="true">|</span>
+        Y-axis: Lead Stage
+      </p>
 
-        <section class="event-card">
-          <div class="event-head">
-            <strong>{{ entry.interaction.subject }}</strong>
-            <div class="badge-row">
-              <span class="badge type" [class]="entry.interaction.type">{{ entry.interaction.type }}</span>
-              <span class="badge dir" [class]="entry.interaction.direction">{{ entry.interaction.direction }}</span>
-              <span class="badge outcome" [class]="entry.interaction.outcome">{{ entry.interaction.outcome }}</span>
-            </div>
+      <div class="matrix-scroll">
+        <div class="matrix-grid" [style.--date-columns]="dateColumns().length">
+          <div class="corner-head">Stage / Date</div>
+
+          <div class="date-head" *ngFor="let column of dateColumns(); trackBy: trackByDateKey">
+            <small>{{ column.weekday }}</small>
+            <strong>{{ column.label }}</strong>
           </div>
 
-          <p class="meta">
-            {{ entry.contact?.fullName || 'Unknown contact' }} ·
-            {{ entry.contact?.company || 'Unknown company' }} ·
-            owner {{ entry.contact?.owner || entry.interaction.actor }}
-          </p>
+          <ng-container *ngFor="let row of timelineMatrix(); trackBy: trackByStage">
+            <div class="stage-head">
+              <strong>{{ row.label }}</strong>
+              <span>{{ row.total | number }}</span>
+            </div>
 
-          <p class="summary">{{ entry.interaction.summary }}</p>
+            <article class="matrix-cell" *ngFor="let cell of row.cells; trackBy: trackByDayKey">
+              @if (cell.count > 0) {
+                <header>
+                  <span>{{ cell.count }}</span>
+                </header>
 
-          <small *ngIf="entry.interaction.openedTicketId">Ticket: {{ entry.interaction.openedTicketId }}</small>
-        </section>
-      </article>
-    </cdk-virtual-scroll-viewport>
+                <div class="touchpoint" *ngFor="let entry of cell.preview; trackBy: trackByInteractionId">
+                  <p class="touchpoint-title">{{ entry.interaction.subject }}</p>
+                  <p class="touchpoint-meta">
+                    {{ entry.interaction.happenedAt | date: 'MMM d, h:mm a' }} ·
+                    {{ entry.contact?.fullName || 'Unknown contact' }}
+                  </p>
+                  <p class="touchpoint-tags">
+                    {{ entry.interaction.type }} · {{ entry.interaction.direction }} · {{ entry.interaction.outcome }}
+                  </p>
+                </div>
+
+                <small *ngIf="cell.overflow > 0">+{{ cell.overflow }} more</small>
+              } @else {
+                <p class="cell-empty">No touchpoint</p>
+              }
+            </article>
+          </ng-container>
+        </div>
+      </div>
+    </section>
   } @else {
     <article class="empty panel">
       <h3>No touchpoints for these filters</h3>

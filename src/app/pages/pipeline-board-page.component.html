@@ -1,4 +1,4 @@
-<section class="pipeline-page max-w-[1050px] overflow-scroll">
+<section class="pipeline-page">
   <header class="hero">
     <p class="eyebrow">Lead & Pipeline Management</p>
     <h1>Pipeline Board</h1>
@@ -30,46 +30,45 @@
 
   <section class="board-shell" *ngIf="hydrated()">
     <div cdkDropListGroup class="board">
-      <article class="column" *ngFor="let column of kanbanColumns(); trackBy: trackByColumn">
+      <article class="column" *ngFor="let column of windowedColumns(); trackBy: trackByColumn">
         <header>
           <strong>{{ column.label }}</strong>
           <span>{{ column.total | number }}</span>
         </header>
 
-        <cdk-virtual-scroll-viewport
-          class="dropzone stage-viewport"
+        <div
+          class="dropzone"
           cdkDropList
           [id]="dropListId(column.stage)"
-          [attr.data-drop-list-id]="dropListId(column.stage)"
           [cdkDropListData]="column"
           [cdkDropListConnectedTo]="dropListIds()"
-          [cdkDropListElementContainer]="'.cdk-virtual-scroll-content-wrapper'"
           (cdkDropListDropped)="onKanbanDrop($event)"
-          [style.height.px]="columnHeightPx"
-          [itemSize]="cardHeightPx"
-          [minBufferPx]="cardHeightPx * 8"
-          [maxBufferPx]="cardHeightPx * 16"
+          (scroll)="onStageScroll(column.stage, $event)"
         >
-          <article
-            class="card"
-            *cdkVirtualFor="let contact of column.contacts; trackBy: trackByContactId"
-            cdkDrag
-            [cdkDragData]="contact"
-            [class.selected]="selectedContactId() === contact.id"
-            (click)="selectContact(contact)"
-          >
-            <div class="card-top">
-              <strong>{{ contact.fullName }}</strong>
-              <small>{{ contact.leadScore }}</small>
-            </div>
-            <p>{{ contact.company }}</p>
-            <small>{{ contact.owner }} · {{ contact.estimatedDealValue | currency: 'USD':'symbol':'1.0-0' }}</small>
-          </article>
-
-          @if (column.contacts.length === 0) {
+          @if (column.total === 0) {
             <p class="empty">Drop clients here</p>
+          } @else {
+            <div class="spacer" [style.height.px]="column.topPaddingPx"></div>
+
+            <article
+              class="card"
+              *ngFor="let contact of column.visible; trackBy: trackByContactId"
+              cdkDrag
+              [cdkDragData]="contact"
+              [class.selected]="selectedContactId() === contact.id"
+              (click)="selectContact(contact)"
+            >
+              <div class="card-top">
+                <strong>{{ contact.fullName }}</strong>
+                <small>{{ contact.leadScore }}</small>
+              </div>
+              <p>{{ contact.company }}</p>
+              <small>{{ contact.owner }} · {{ contact.estimatedDealValue | currency: 'USD':'symbol':'1.0-0' }}</small>
+            </article>
+
+            <div class="spacer" [style.height.px]="column.bottomPaddingPx"></div>
           }
-        </cdk-virtual-scroll-viewport>
+        </div>
       </article>
     </div>
   </section>

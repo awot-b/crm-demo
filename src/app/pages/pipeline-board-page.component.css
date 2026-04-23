@@ -106,12 +106,11 @@
   border: 1px solid #dfeaf1;
   border-radius: 10px;
   background: #ffffff;
-  overflow: auto;
-  display: block;
-}
-
-.stage-viewport {
   min-height: 420px;
+  height: 560px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: block;
 }
 
 .card {
@@ -161,8 +160,9 @@
   transition: transform 160ms ease;
 }
 
-.stage-viewport .cdk-virtual-scroll-content-wrapper {
+.spacer {
   width: 100%;
+  pointer-events: none;
 }
 
 .cdk-drag-preview {

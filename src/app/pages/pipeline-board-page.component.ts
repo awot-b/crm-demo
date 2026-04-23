@@ -1,11 +1,9 @@
 import { CommonModule, CurrencyPipe } from '@angular/common';
-import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
-import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
+import { CdkDragDrop, DragDropModule, moveItemInArray, transferArrayItem } from '@angular/cdk/drag-drop';
 import {
   ChangeDetectionStrategy,
   Component,
-  QueryList,
-  ViewChildren,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -25,19 +23,28 @@ interface KanbanColumn {
   contacts: ContactRecord[];
 }
 
+interface WindowedKanbanColumn extends KanbanColumn {
+  start: number;
+  end: number;
+  visible: ContactRecord[];
+  topPaddingPx: number;
+  bottomPaddingPx: number;
+}
+
 const ORDER_STEP = 1024;
+const PERSIST_BATCH_DELAY_MS = 180;
 
 @Component({
   selector: 'app-pipeline-board-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, DragDropModule, ScrollingModule, CurrencyPipe],
+  imports: [CommonModule, FormsModule, DragDropModule, CurrencyPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './pipeline-board-page.component.html',
   styleUrl: './pipeline-board-page.component.css'
 })
 export class PipelineBoardPageComponent {
   private readonly store = inject(PortfolioStoreService);
-  @ViewChildren(CdkVirtualScrollViewport) private readonly stageViewports?: QueryList<CdkVirtualScrollViewport>;
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly contacts = this.store.contacts;
   readonly summary = this.store.summary;
@@ -50,6 +57,8 @@ export class PipelineBoardPageComponent {
 
   readonly cardHeightPx = 96;
   readonly columnHeightPx = 560;
+  private readonly windowSize = 54;
+  private readonly windowOverscan = 10;
 
   readonly stageOptions: Array<{ value: LeadStage; label: string }> = [
     { value: 'initial-contact', label: 'Initial Contact' },
@@ -62,6 +71,38 @@ export class PipelineBoardPageComponent {
 
   readonly ownerOptions = signal<string[]>([]);
   readonly kanbanColumns = signal<KanbanColumn[]>(this.createEmptyColumns());
+
+  readonly stageWindowStart = signal<Record<LeadStage, number>>({
+    'initial-contact': 0,
+    qualified: 0,
+    proposal: 0,
+    negotiation: 0,
+    'closed-won': 0,
+    'closed-lost': 0
+  });
+
+  readonly windowedColumns = computed<WindowedKanbanColumn[]>(() => {
+    const startByStage = this.stageWindowStart();
+    const columns = this.kanbanColumns();
+
+    return columns.map((column) => {
+      const total = column.contacts.length;
+      const rawStart = startByStage[column.stage] ?? 0;
+      const start = clamp(rawStart, 0, Math.max(0, total));
+      const end = Math.min(total, start + this.windowSize + this.windowOverscan * 2);
+      const visible = column.contacts.slice(start, end);
+
+      return {
+        ...column,
+        start,
+        end,
+        visible,
+        topPaddingPx: start * this.cardHeightPx,
+        bottomPaddingPx: Math.max(0, total - end) * this.cardHeightPx
+      };
+    });
+  });
+
   readonly filteredCount = computed(() =>
     this.kanbanColumns().reduce((sum, column) => sum + column.total, 0)
   );
@@ -72,6 +113,12 @@ export class PipelineBoardPageComponent {
   private readonly boardSyncKey = computed(
     () => `${this.query().trim().toLowerCase()}::${this.ownerFilter()}::${this.contacts().length}`
   );
+
+  private readonly pendingMoves = new Map<
+    string,
+    { id: string; stage: LeadStage; stageOrder: number }
+  >();
+  private flushHandle: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     effect(() => {
@@ -86,9 +133,10 @@ export class PipelineBoardPageComponent {
       this.ownerOptions.set([...owners].sort((a, b) => a.localeCompare(b)));
     });
 
-    // Keep board signal synced to filters, but avoid rebuilding on every stage/order mutation.
+    // Keep board signal synced to filters only.
     effect(() => {
       this.boardSyncKey();
+      this.flushPendingMoves();
 
       const contacts = untracked(() => this.contacts());
       const query = this.query().trim().toLowerCase();
@@ -104,79 +152,127 @@ export class PipelineBoardPageComponent {
       const selected = findContactInColumns(this.kanbanColumns(), selectedId);
       this.selectedContact.set(selected);
     });
+
+    this.destroyRef.onDestroy(() => {
+      if (this.flushHandle !== null) {
+        clearTimeout(this.flushHandle);
+        this.flushHandle = null;
+      }
+      this.flushPendingMoves();
+    });
   }
 
   setOwnerFilter(value: OwnerFilter): void {
     this.ownerFilter.set(value);
   }
 
-  onKanbanDrop(event: CdkDragDrop<KanbanColumn, KanbanColumn, ContactRecord>): void {
-    const sourceColumn = event.previousContainer.data;
-    const targetColumn = event.container.data;
+  onStageScroll(stage: LeadStage, event: Event): void {
+    const el = event.target as HTMLElement | null;
+    if (!el) {
+      return;
+    }
+
+    const nextStart = Math.max(0, Math.floor(el.scrollTop / this.cardHeightPx) - this.windowOverscan);
+    this.stageWindowStart.update((state) => {
+      if (state[stage] === nextStart) {
+        return state;
+      }
+      return {
+        ...state,
+        [stage]: nextStart
+      };
+    });
+  }
+
+  onKanbanDrop(
+    event: CdkDragDrop<WindowedKanbanColumn, WindowedKanbanColumn, ContactRecord>
+  ): void {
+    const sourceWindow = event.previousContainer.data;
+    const targetWindow = event.container.data;
     const dragged = event.item.data;
 
-    if (!sourceColumn || !targetColumn || !dragged) {
+    if (!sourceWindow || !targetWindow || !dragged) {
       return;
     }
 
     const currentColumns = this.kanbanColumns();
-    const sourceColumnIndex = currentColumns.findIndex((column) => column.stage === sourceColumn.stage);
-    const targetColumnIndex = currentColumns.findIndex((column) => column.stage === targetColumn.stage);
+    const sourceColumnIndex = currentColumns.findIndex((column) => column.stage === sourceWindow.stage);
+    const targetColumnIndex = currentColumns.findIndex((column) => column.stage === targetWindow.stage);
 
     if (sourceColumnIndex < 0 || targetColumnIndex < 0) {
       return;
     }
 
-    const sourceStart = this.viewportStartForList(event.previousContainer.id);
-    const targetStart = this.viewportStartForList(event.container.id);
-    const sourceIndex = sourceStart + event.previousIndex;
-    const targetIndexRaw = targetStart + event.currentIndex;
+    const nextColumns = [...currentColumns];
+    const sourceOriginal = currentColumns[sourceColumnIndex];
+    const targetOriginal = currentColumns[targetColumnIndex];
+    const sameColumn = sourceColumnIndex === targetColumnIndex;
 
-    if (
-      sourceColumnIndex === targetColumnIndex &&
-      sourceIndex === targetIndexRaw
-    ) {
+    const sourceContacts = [...sourceOriginal.contacts];
+    const targetContacts = sameColumn ? sourceContacts : [...targetOriginal.contacts];
+
+    const sourceAbsoluteIndex = clamp(
+      sourceWindow.start + event.previousIndex,
+      0,
+      Math.max(0, sourceContacts.length - 1)
+    );
+
+    const targetAbsoluteIndex = clamp(
+      targetWindow.start + event.currentIndex,
+      0,
+      targetContacts.length
+    );
+
+    if (sameColumn && sourceAbsoluteIndex === targetAbsoluteIndex) {
       return;
     }
 
-    const nextColumns = currentColumns.map((column) => ({
-      ...column,
-      contacts: [...column.contacts]
-    }));
+    if (sameColumn) {
+      moveItemInArray(targetContacts, sourceAbsoluteIndex, targetAbsoluteIndex);
+    } else {
+      transferArrayItem(sourceContacts, targetContacts, sourceAbsoluteIndex, targetAbsoluteIndex);
+    }
 
-    const sourceContacts = nextColumns[sourceColumnIndex].contacts;
-    const sourceSafeIndex = clamp(sourceIndex, 0, Math.max(0, sourceContacts.length - 1));
-    const [removed] = sourceContacts.splice(sourceSafeIndex, 1);
-
-    if (!removed) {
+    const movedIndex = targetContacts.findIndex((contact) => contact.id === dragged.id);
+    if (movedIndex < 0) {
       return;
     }
 
-    const targetContacts = nextColumns[targetColumnIndex].contacts;
-    const targetIndex = clamp(targetIndexRaw, 0, targetContacts.length);
-
-    const prev = targetIndex > 0 ? targetContacts[targetIndex - 1] : null;
-    const next = targetIndex < targetContacts.length ? targetContacts[targetIndex] : null;
+    const prev = movedIndex > 0 ? targetContacts[movedIndex - 1] : null;
+    const next = movedIndex < targetContacts.length - 1 ? targetContacts[movedIndex + 1] : null;
     const stageOrder = this.pickStageOrder(prev?.stageOrder ?? null, next?.stageOrder ?? null);
 
     const movedContact: ContactRecord = {
-      ...removed,
-      stage: nextColumns[targetColumnIndex].stage,
+      ...targetContacts[movedIndex],
+      stage: targetOriginal.stage,
       stageOrder
     };
 
-    targetContacts.splice(targetIndex, 0, movedContact);
+    targetContacts[movedIndex] = movedContact;
 
-    if (sourceColumnIndex !== targetColumnIndex) {
-      nextColumns[sourceColumnIndex].total -= 1;
-      nextColumns[targetColumnIndex].total += 1;
+    if (sameColumn) {
+      nextColumns[sourceColumnIndex] = {
+        ...sourceOriginal,
+        contacts: targetContacts
+      };
+    } else {
+      nextColumns[sourceColumnIndex] = {
+        ...sourceOriginal,
+        total: sourceOriginal.total - 1,
+        contacts: sourceContacts
+      };
+
+      nextColumns[targetColumnIndex] = {
+        ...targetOriginal,
+        total: targetOriginal.total + 1,
+        contacts: targetContacts
+      };
     }
 
     this.kanbanColumns.set(nextColumns);
     this.selectedContactId.set(movedContact.id);
     this.selectedContact.set(movedContact);
-
-    this.store.moveContact(movedContact.id, movedContact.stage, movedContact.stageOrder);
+    this.queueMovePersistence(movedContact);
   }
 
   selectContact(contact: ContactRecord): void {
@@ -277,16 +373,31 @@ export class PipelineBoardPageComponent {
     return 0;
   }
 
-  private viewportStartForList(dropListId: string): number {
-    const viewports = this.stageViewports;
-    if (!viewports || !dropListId) {
-      return 0;
+  private queueMovePersistence(contact: ContactRecord): void {
+    this.pendingMoves.set(contact.id, {
+      id: contact.id,
+      stage: contact.stage,
+      stageOrder: contact.stageOrder
+    });
+
+    if (this.flushHandle !== null) {
+      return;
     }
 
-    const targetViewport = viewports.find(
-      (viewport) => viewport.elementRef.nativeElement.getAttribute('data-drop-list-id') === dropListId
-    );
-    return targetViewport ? targetViewport.getRenderedRange().start : 0;
+    this.flushHandle = setTimeout(() => {
+      this.flushHandle = null;
+      this.flushPendingMoves();
+    }, PERSIST_BATCH_DELAY_MS);
+  }
+
+  private flushPendingMoves(): void {
+    if (this.pendingMoves.size === 0) {
+      return;
+    }
+
+    const moves = [...this.pendingMoves.values()];
+    this.pendingMoves.clear();
+    this.store.moveContactsBulk(moves);
   }
 }
 

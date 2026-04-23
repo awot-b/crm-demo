@@ -28,6 +28,12 @@ interface OwnerAggregate {
   pipelineValue: number;
 }
 
+interface ContactStageMove {
+  id: string;
+  stage: LeadStage;
+  stageOrder: number;
+}
+
 interface CrmAnalytics {
   summary: DashboardSummary;
   pipeline: StagePipelinePoint[];
@@ -288,16 +294,50 @@ export class PortfolioStoreService {
 
   setStage(contactId: string, stage: LeadStage): void {
     const targetOrder = this.nextStageOrder(stage);
-    this.moveContact(contactId, stage, targetOrder);
+    this.moveContactsBulk([{ id: contactId, stage, stageOrder: targetOrder }]);
   }
 
   moveContact(contactId: string, stage: LeadStage, stageOrder: number): void {
-    this.updateContact(contactId, (contact) => ({
-      ...contact,
-      stage,
-      stageOrder,
-      updatedAt: new Date().toISOString()
-    }));
+    this.moveContactsBulk([{ id: contactId, stage, stageOrder }]);
+  }
+
+  moveContactsBulk(moves: ContactStageMove[]): void {
+    if (moves.length === 0) {
+      return;
+    }
+
+    const latestById = new Map<string, ContactStageMove>();
+    for (const move of moves) {
+      latestById.set(move.id, move);
+    }
+
+    const now = new Date().toISOString();
+    const updatedContacts: ContactRecord[] = [];
+    let changed = false;
+
+    const nextContacts = this.contacts().map((contact) => {
+      const move = latestById.get(contact.id);
+      if (!move) {
+        return contact;
+      }
+
+      changed = true;
+      const updated: ContactRecord = {
+        ...contact,
+        stage: move.stage,
+        stageOrder: move.stageOrder,
+        updatedAt: now
+      };
+      updatedContacts.push(updated);
+      return updated;
+    });
+
+    if (!changed) {
+      return;
+    }
+
+    this.state.update((state) => ({ ...state, contacts: nextContacts }));
+    void this.persistContactsBatch(updatedContacts);
   }
 
   resetDemoData(): void {
@@ -870,6 +910,25 @@ export class PortfolioStoreService {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to persist contact'));
       tx.onabort = () => reject(tx.error ?? new Error('Persist contact transaction aborted'));
+    });
+  }
+
+  private async persistContactsBatch(contacts: ContactRecord[]): Promise<void> {
+    if (this.storageEngine() !== 'indexeddb' || contacts.length === 0) {
+      return;
+    }
+
+    const db = await this.openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(CONTACT_STORE, 'readwrite');
+      const store = tx.objectStore(CONTACT_STORE);
+      for (const contact of contacts) {
+        store.put(contact);
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to persist contact batch'));
+      tx.onabort = () => reject(tx.error ?? new Error('Persist contact batch transaction aborted'));
     });
   }
 

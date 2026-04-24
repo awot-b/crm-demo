@@ -234,6 +234,19 @@
   cursor: pointer;
 }
 
+.cell-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.less-button {
+  border-color: #d0dbe2;
+  background: #f4f8fb;
+  color: #476273;
+}
+
 .more-button:hover {
   background: #dbf0ff;
 }

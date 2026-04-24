@@ -25,6 +25,7 @@ interface TimelineMatrixCell {
   count: number;
   preview: TimelineEntry[];
   overflow: number;
+  canLoadLess: boolean;
 }
 
 interface TimelineStageRow {
@@ -154,7 +155,8 @@ export class TouchpointTimelinePageComponent {
           dayKey: column.key,
           count: entries.length,
           preview,
-          overflow: Math.max(0, entries.length - preview.length)
+          overflow: Math.max(0, entries.length - preview.length),
+          canLoadLess: preview.length > INITIAL_CELL_PREVIEW_COUNT
         };
       });
 
@@ -195,8 +197,34 @@ export class TouchpointTimelinePageComponent {
     });
   }
 
+  loadLessInCell(stage: LeadStage, dayKey: string): void {
+    const key = toTimelineCellKey(stage, dayKey);
+    this.expandedCellPreviewByKey.update((state) => {
+      const current = state[key] ?? INITIAL_CELL_PREVIEW_COUNT;
+      const next = Math.max(INITIAL_CELL_PREVIEW_COUNT, current - LOAD_MORE_STEP);
+
+      if (next === current) {
+        return state;
+      }
+
+      if (next === INITIAL_CELL_PREVIEW_COUNT) {
+        const { [key]: _removed, ...rest } = state;
+        return rest;
+      }
+
+      return {
+        ...state,
+        [key]: next
+      };
+    });
+  }
+
   moreCountLabel(overflow: number): number {
     return Math.min(overflow, LOAD_MORE_STEP);
+  }
+
+  lessCountLabel(previewCount: number): number {
+    return Math.min(LOAD_MORE_STEP, Math.max(0, previewCount - INITIAL_CELL_PREVIEW_COUNT));
   }
 
   trackByDateKey(_index: number, column: TimelineDateColumn): string {

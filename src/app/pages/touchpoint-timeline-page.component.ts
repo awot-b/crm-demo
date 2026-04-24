@@ -35,6 +35,8 @@ interface TimelineStageRow {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const INITIAL_CELL_PREVIEW_COUNT = 2;
+const LOAD_MORE_STEP = 10;
 const STAGE_OPTIONS: Array<{ stage: LeadStage; label: string }> = [
   { stage: 'initial-contact', label: 'Initial Contact' },
   { stage: 'qualified', label: 'Qualified' },
@@ -64,6 +66,7 @@ export class TouchpointTimelinePageComponent {
   readonly typeFilter = signal<TypeFilter>('all');
   readonly daysWindow = signal<WindowDays>(14);
   readonly windowOptions: WindowDays[] = [7, 14, 30];
+  readonly expandedCellPreviewByKey = signal<Record<string, number>>({});
 
   private readonly contactMapMemo = memoizeContactMap();
   private readonly timelineFilterMemo = memoizeTimelineFilter();
@@ -91,6 +94,7 @@ export class TouchpointTimelinePageComponent {
   readonly timelineMatrix = computed<TimelineStageRow[]>(() => {
     const columns = this.dateColumns();
     const daySet = new Set<string>(columns.map((column) => column.key));
+    const expandedPreviewByCell = this.expandedCellPreviewByKey();
 
     const grouped: Record<LeadStage, Map<string, TimelineEntry[]>> = {
       'initial-contact': new Map<string, TimelineEntry[]>(),
@@ -142,7 +146,9 @@ export class TouchpointTimelinePageComponent {
       const stageMap = grouped[stage.stage];
       const cells: TimelineMatrixCell[] = columns.map((column) => {
         const entries = stageMap.get(column.key) ?? [];
-        const preview = entries.slice(0, 2);
+        const cellKey = toTimelineCellKey(stage.stage, column.key);
+        const previewCount = expandedPreviewByCell[cellKey] ?? INITIAL_CELL_PREVIEW_COUNT;
+        const preview = entries.slice(0, previewCount);
 
         return {
           dayKey: column.key,
@@ -176,6 +182,21 @@ export class TouchpointTimelinePageComponent {
     if (parsed === 7 || parsed === 14 || parsed === 30) {
       this.daysWindow.set(parsed);
     }
+  }
+
+  loadMoreInCell(stage: LeadStage, dayKey: string): void {
+    const key = toTimelineCellKey(stage, dayKey);
+    this.expandedCellPreviewByKey.update((state) => {
+      const next = (state[key] ?? INITIAL_CELL_PREVIEW_COUNT) + LOAD_MORE_STEP;
+      return {
+        ...state,
+        [key]: next
+      };
+    });
+  }
+
+  moreCountLabel(overflow: number): number {
+    return Math.min(overflow, LOAD_MORE_STEP);
   }
 
   trackByDateKey(_index: number, column: TimelineDateColumn): string {
@@ -225,6 +246,10 @@ function formatDayKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function toTimelineCellKey(stage: LeadStage, dayKey: string): string {
+  return `${stage}:${dayKey}`;
 }
 
 function memoizeContactMap(): (contacts: ContactRecord[]) => Map<string, ContactRecord> {

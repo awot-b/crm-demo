@@ -221,6 +221,28 @@
   font-size: 0.72rem;
 }
 
+.more-button {
+  justify-self: start;
+  border: 1px solid #bdd8e7;
+  background: #e9f6ff;
+  color: #1f5c7f;
+  border-radius: 999px;
+  padding: 0.25rem 0.6rem;
+  min-height: 30px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.more-button:hover {
+  background: #dbf0ff;
+}
+
+.more-button:focus-visible {
+  outline: 2px solid #1c698f;
+  outline-offset: 2px;
+}
+
 .cell-empty {
   color: #86a0ae;
   font-size: 0.78rem;

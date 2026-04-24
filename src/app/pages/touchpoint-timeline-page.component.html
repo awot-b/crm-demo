@@ -87,7 +87,14 @@
                   </p>
                 </div>
 
-                <small *ngIf="cell.overflow > 0">+{{ cell.overflow }} more</small>
+                <button
+                  *ngIf="cell.overflow > 0"
+                  type="button"
+                  class="more-button"
+                  (click)="loadMoreInCell(row.stage, cell.dayKey)"
+                >
+                  +{{ moreCountLabel(cell.overflow) }} more
+                </button>
               } @else {
                 <p class="cell-empty">No touchpoint</p>
               }

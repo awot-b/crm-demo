@@ -59,6 +59,7 @@ export class PipelineBoardPageComponent {
   readonly columnHeightPx = 560;
   private readonly windowSize = 54;
   private readonly windowOverscan = 10;
+  private readonly windowCapacity = this.windowSize + this.windowOverscan * 2;
 
   readonly stageOptions: Array<{ value: LeadStage; label: string }> = [
     { value: 'initial-contact', label: 'Initial Contact' },
@@ -88,8 +89,9 @@ export class PipelineBoardPageComponent {
     return columns.map((column) => {
       const total = column.contacts.length;
       const rawStart = startByStage[column.stage] ?? 0;
-      const start = clamp(rawStart, 0, Math.max(0, total));
-      const end = Math.min(total, start + this.windowSize + this.windowOverscan * 2);
+      const maxStart = Math.max(0, total - this.windowCapacity);
+      const start = clamp(rawStart, 0, maxStart);
+      const end = Math.min(total, start + this.windowCapacity);
       const visible = column.contacts.slice(start, end);
 
       return {
@@ -172,7 +174,13 @@ export class PipelineBoardPageComponent {
       return;
     }
 
-    const nextStart = Math.max(0, Math.floor(el.scrollTop / this.cardHeightPx) - this.windowOverscan);
+    const total = this.kanbanColumns().find((column) => column.stage === stage)?.contacts.length ?? 0;
+    const maxStart = Math.max(0, total - this.windowCapacity);
+    const nextStart = clamp(
+      Math.floor(el.scrollTop / this.cardHeightPx) - this.windowOverscan,
+      0,
+      maxStart
+    );
     this.stageWindowStart.update((state) => {
       if (state[stage] === nextStart) {
         return state;
@@ -211,11 +219,10 @@ export class PipelineBoardPageComponent {
     const sourceContacts = [...sourceOriginal.contacts];
     const targetContacts = sameColumn ? sourceContacts : [...targetOriginal.contacts];
 
-    const sourceAbsoluteIndex = clamp(
-      sourceWindow.start + event.previousIndex,
-      0,
-      Math.max(0, sourceContacts.length - 1)
-    );
+    const sourceAbsoluteIndex = sourceContacts.findIndex((contact) => contact.id === dragged.id);
+    if (sourceAbsoluteIndex < 0) {
+      return;
+    }
 
     const targetAbsoluteIndex = clamp(
       targetWindow.start + event.currentIndex,

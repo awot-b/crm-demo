@@ -109,6 +109,31 @@
           <small>{{ contact.email }} · {{ contact.phone }}</small>
         </button>
       </cdk-virtual-scroll-viewport>
+      <!-- <div
+  class="virtual-viewport"
+  [style.height.px]="viewportHeightPx"
+  style="overflow-y: auto;"
+>
+  <button
+    class="contact-row"
+    *ngFor="let contact of filteredContacts(); trackBy: trackByContactId"
+    [class.selected]="selectedContactId() === contact.id"
+    (click)="selectContact(contact.id)"
+    type="button"
+  >
+    <div class="row-main">
+      <strong>{{ contact.fullName }}</strong>
+      <span
+        class="badge stage"
+        [class]="contact.stage"
+      >
+        {{ stageLabel(contact.stage) }}
+      </span>
+    </div>
+    <p>{{ contact.company }} · {{ contact.owner }}</p>
+    <small>{{ contact.email }} · {{ contact.phone }}</small>
+  </button>
+</div> -->
     </article>
 
     <article class="panel details-panel">
